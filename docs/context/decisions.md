@@ -14,6 +14,7 @@ Made with the user on 2026-11-26. Guiding rule: **maximum security first, then o
 - The contract stores only 3 slots per invoice: (merchant + creation block + status + key version), (payer + amount) and the ciphertext hash.
 - Ciphertext and signature go only in the event, never in contract storage.
 - The stored block number lets clients read the event with a single query, because Aevum limits `eth_getLogs` to 1,000 blocks.
+- **Status:** Open → Paid, or Open → Cancelled. Only the invoice's merchant can cancel, only while it is open (`cancelInvoice`, `InvoiceCancelled` event). A cancelled invoice can never be paid. Tests: a non-merchant can't cancel, a paid invoice can't be cancelled, a cancelled invoice can't be paid, and cancelling twice is rejected.
 
 **Rejected:** storing the invoice off-chain with only its hash on-chain. It depends on a server or IPFS, adds a part that can fail and moves evidence off Aevum.
 **Accepted risk:** if a customer's key leaks, their past invoices stay readable forever. Mitigated by key rotation (decision 2).
@@ -24,8 +25,10 @@ Made with the user on 2026-11-26. Guiding rule: **maximum security first, then o
 **Chosen:** a key registry in our own contract. QDay's ERC-8004 registry is not open for this challenge.
 
 - Each account publishes its key with a transaction from its own wallet: the X-Wing key of a customer or agent to receive invoices, and the merchant's ML-DSA-65 key to sign them.
-- The full key goes in an event. The contract stores only its hash, version and block.
-- Keys can be rotated (new version) and revoked.
+- The full key goes in an event. The contract stores only its hash, block and revoked flag, per version.
+- **Rotation** publishes a new version, which becomes the active one. Older versions stay valid for the invoices they signed; rotation alone revokes nothing.
+- **Revocation is per version:** the key owner can revoke any of their versions, including older ones, in case a leak is found after rotating. Only the owner can revoke.
+- New invoices can only be created with the currently active, non-revoked signing version, and addressed to a payer whose active encryption version is not revoked.
 
 **Rejected:**
 - A link or QR code shared by the customer: someone could swap the key in transit and the merchant would encrypt for the attacker.
@@ -69,10 +72,12 @@ Made with the user on 2026-11-26. Guiding rule: **maximum security first, then o
 
 **Chosen:** off-chain, with `@pqc-sdk/core` (tested against official NIST vectors, according to its README). The contract adds low-cost bindings:
 
-- Only the owner of the registered ML-DSA key can create invoices.
+- Only the owner of the registered ML-DSA key can create invoices, with the currently active version.
 - Each invoice stores the version of the key it was signed with.
+- **Payment is rejected if that version has been revoked**, even long after the invoice was created. Rotation alone does not block payment. Tests: payment fails after the version is revoked; payment still works after a rotation; revoking an older version blocks its invoices; only the owner can revoke.
 - Amount and merchant are fixed by the contract, not by the signature.
 - The signature stays in the event, so anyone can re-verify it later.
+- **Defense in depth:** the web app and the agent still verify the signature against the registry key (hash and version) before paying; the contract check does not replace it.
 
 **Rejected:** an ML-DSA-65 verifier in Solidity. None is ready to use, writing one means implementing cryptography from scratch, and its gas cost is unknown. SealPay verifies ML-DSA-44, a lower security level.
 **No `pq_` prefix:** according to QDay's whitepaper, in Phase 2 their nodes will automatically verify `pq_` functions using QDay's signature format, which is not ML-DSA-65 and is not published. Using that name today could break the contract. It is documented as a migration path instead.

@@ -17,12 +17,13 @@ Base: the official kit's `Checkout.sol` and its tooling. Full decisions in `docs
 ## Key registry (decision 2)
 
 - Each account registers its own key with a transaction: X-Wing (encryption) or ML-DSA-65 (invoice signing).
-- The full key goes only in the event. Storage keeps hash, version and block.
-- Rotation creates a new version; revocation invalidates the active version. Both emit events.
+- The full key goes only in the event. Storage keeps hash, block and a revoked flag per version.
+- Rotation creates a new active version and revokes nothing. `revokeKey(kind, version)` revokes any of the caller's own versions, including older ones. Both emit events.
 
 ## Invoices (decisions 1 and 5)
 
-- `createInvoice` can only be called by the account that owns a registered, non-revoked ML-DSA-65 key. It stores that key's version.
+- `createInvoice` can only be called by the account that owns a registered ML-DSA-65 key, using its currently active, non-revoked version. It stores that version.
+- `cancelInvoice(id)`: only the invoice's merchant, only while Open. Status `Cancelled`, event `InvoiceCancelled`, still 3 slots. Tests: non-merchant can't cancel; paid can't be cancelled; cancelled can't be paid; cancelling twice reverts.
 - Per-invoice storage in 3 slots: (merchant + creation block + status + key version), (payer + amount) and ciphertext hash.
 - The ciphertext (padded to 1 KB blocks) and the signature go **only in the event**.
 - Invoice id = `keccak256(merchant, salt)`, with a random 32-byte salt from the merchant's client. Reject an id that already exists.
@@ -32,7 +33,7 @@ Base: the official kit's `Checkout.sol` and its tooling. Full decisions in `docs
 ## Payment (decision 3)
 
 - `payWithAuthorization` with tUSD8's `receiveWithAuthorization` only. **No `approve` + `pay` function.**
-- Reject if: `msg.sender != from` (the payer submits their own transaction; no relayer), the amount is not the stored amount, the payer is not the designated payer, the invoice doesn't exist or is already paid, or `validBefore` is later than `block.timestamp + 1 hours`.
+- Reject if: `msg.sender != from` (the payer submits their own transaction; no relayer), the amount is not the stored amount, the payer is not the designated payer, the invoice doesn't exist or is already paid or cancelled, the signing key version stored on the invoice has been revoked (rotation alone must not block), or `validBefore` is later than `block.timestamp + 1 hours`.
 - Authorization nonce bound to the invoice (like the kit's `authorizationNonce`).
 - Tokens pass through the contract (`receiveWithAuthorization` pays the caller) and go to the merchant in the same transaction, like the kit's `Checkout.sol`. **The contract's balance is zero after every call:** enforce it with an invariant test.
 - `InvoicePaid` event as the receipt.
