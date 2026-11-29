@@ -17,7 +17,7 @@ AMOUNT      ?= 100
 # `make fork` runs under its own chain ID so wallets and signatures never mix it up with the real testnet.
 FORK_CHAIN  := 440050
 
-.PHONY: help install build test test-fork check anvil fork deploy-local deploy-fork deploy-aevum mint deal dev
+.PHONY: help install build abi test test-fork check anvil fork deploy-local deploy-fork deploy-aevum deploy-lacre-fork deploy-lacre-aevum e2e-fork mint deal dev
 
 help: ## Show this list
 	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  \033[36mmake %-14s\033[0m %s\n", $$1, $$2}'
@@ -26,9 +26,14 @@ install: ## Fetch Solidity libs and JS packages
 	git submodule update --init --recursive
 	pnpm install
 
-build: ## Compile contracts and check they are Shanghai-safe
+build: ## Compile contracts, check they are Shanghai-safe and that the Lacre TS ABI is current
 	cd contracts && forge build
 	node tools/check-shanghai.mjs contracts/out
+	node tools/export-lacre-abi.mjs --check
+
+abi: ## Regenerate packages/aevum/src/lacre.ts from the compiled Lacre contract
+	cd contracts && forge build
+	node tools/export-lacre-abi.mjs
 
 test: ## Unit tests (local, no network)
 	cd contracts && forge test --no-match-path 'test/fork/*' -vv
@@ -62,6 +67,25 @@ deploy-fork: ## Deploy Checkout (real tUSD8) to `make fork`
 deploy-aevum: ## Deploy Checkout to Aevum testnet. Needs ACCOUNT=<keystore name> (see README)
 	@test -n "$(ACCOUNT)" || (echo "Set ACCOUNT=<name>. Create one with: cast wallet import <name> --interactive" && exit 1)
 	cd contracts && forge script script/Deploy.s.sol --rpc-url $(AEVUM_RPC) --broadcast --legacy --account $(ACCOUNT)
+
+# Same safeguards as deploy-fork: refuses anything but `make fork`, and deploys from a random address
+# nobody has the key for, so the fork's contract address can't be claimed on the real testnet.
+deploy-lacre-fork: ## Deploy Lacre (real tUSD8) to `make fork`
+	@test "$$(cast chain-id --rpc-url $(FORK_RPC))" = "$(FORK_CHAIN)" || (echo "This only works on 'make fork'." && exit 1)
+	@DEPLOYER=$$(cast to-check-sum-address 0x$$(openssl rand -hex 20)); \
+	  cast rpc anvil_setBalance $$DEPLOYER 0x8ac7230489e80000 --rpc-url $(FORK_RPC) > /dev/null && \
+	  cast rpc anvil_impersonateAccount $$DEPLOYER --rpc-url $(FORK_RPC) > /dev/null && \
+	  echo "Deploying from throwaway address $$DEPLOYER (no private key exists for it)" && \
+	  cd contracts && forge script script/DeployLacre.s.sol --rpc-url $(FORK_RPC) --broadcast --unlocked --sender $$DEPLOYER
+
+deploy-lacre-aevum: ## Deploy Lacre to Aevum testnet (user only). Needs ACCOUNT=<keystore name>
+	@test -n "$(ACCOUNT)" || (echo "Set ACCOUNT=<name>. Create one with: cast wallet import <name> --interactive" && exit 1)
+	cd contracts && forge script script/DeployLacre.s.sol --rpc-url $(AEVUM_RPC) --broadcast --legacy --account $(ACCOUNT)
+
+e2e-fork: ## End-to-end Lacre flow on `make fork`. Needs LACRE=<address from deploy-lacre-fork>
+	@test -n "$(LACRE)" || (echo "Usage: make e2e-fork LACRE=0x..." && exit 1)
+	@test "$$(cast chain-id --rpc-url $(FORK_RPC))" = "$(FORK_CHAIN)" || (echo "This only works on 'make fork'." && exit 1)
+	RPC_URL=$(FORK_RPC) LACRE_ADDRESS=$(LACRE) pnpm --filter examples lacre-e2e
 
 mint: ## `make anvil` only: mint AMOUNT MockUSD8 to TO. Needs CHECKOUT=<address>
 	@test -n "$(TO)" -a -n "$(CHECKOUT)" || (echo "Usage: make mint TO=0x... CHECKOUT=0x... [AMOUNT=100]" && exit 1)

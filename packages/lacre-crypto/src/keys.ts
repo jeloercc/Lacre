@@ -1,7 +1,23 @@
-import { pqc, PqcError, type PublicKey, type SecretKey } from '@pqc-sdk/core';
+import { pqc, PqcError, type KeyPair, type PublicKey, type SecretKey } from '@pqc-sdk/core';
 import { LacreCryptoError } from './errors.ts';
 import { keccak256 } from './hash.ts';
 import { parseBytes32, type Hex } from './hex.ts';
+
+/** X-Wing pair to receive invoices. The algorithm is always explicit: the SDK's default is inconsistent. */
+export function generateEncryptionKeyPair(): Promise<KeyPair<'x-wing'>> {
+  return pqc.keys.generate({ algorithm: 'x-wing' });
+}
+
+/** ML-DSA-65 pair to sign invoices. */
+export function generateSigningKeyPair(): Promise<KeyPair<'ml-dsa-65'>> {
+  return pqc.keys.generate({ algorithm: 'ml-dsa-65' });
+}
+
+/** The string published to the registry (as UTF-8 bytes). Refuses secret keys. */
+export function serializePublicKey(key: PublicKey<'x-wing'> | PublicKey<'ml-dsa-65'>): string {
+  if (key.use !== 'public') throw new LacreCryptoError('WRONG_KEY', 'only a public key can be published: it must be a public key');
+  return pqc.keys.serialize(key);
+}
 
 /**
  * Keys are published to the Lacre registry as the UTF-8 bytes of `pqc.keys.serialize(publicKey)`.

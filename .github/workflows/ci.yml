@@ -22,6 +22,8 @@ jobs:
         run: cd contracts && forge build --sizes
       - name: Shanghai opcode check
         run: node tools/check-shanghai.mjs contracts/out
+      - name: Lacre TypeScript ABI is current
+        run: node tools/export-lacre-abi.mjs --check
       - name: Unit tests
         run: cd contracts && forge test --no-match-path 'test/fork/*' -vv
       - name: Fork tests (real tUSD8 on Aevum)
@@ -41,3 +43,16 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm -r typecheck
       - run: pnpm build
+
+  packages:
+    # lacre-crypto's tests run TypeScript directly with node --test (type stripping), as on the dev machine.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 26
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm -r test

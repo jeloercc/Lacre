@@ -10,6 +10,14 @@ export {
   type InvoiceFields,
   type InvoiceFieldsWithoutHash,
 } from './message.ts';
-export { parseEncryptionPublicKey, parseSigningPublicKey, registryKeyHash } from './keys.ts';
+export {
+  generateEncryptionKeyPair,
+  generateSigningKeyPair,
+  parseEncryptionPublicKey,
+  parseSigningPublicKey,
+  registryKeyHash,
+  serializePublicKey,
+} from './keys.ts';
+export type { KeyPair, PublicKey, SecretKey } from '@pqc-sdk/core';
 export { seal, type SealedInvoice, type SealInput } from './seal.ts';
 export { open, type OpenInput } from './open.ts';

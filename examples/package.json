@@ -8,10 +8,12 @@
     "check-setup": "tsx --env-file-if-exists=.env src/check-setup.ts",
     "pay-gasless": "tsx --env-file-if-exists=.env src/pay-gasless.ts",
     "read-payments": "tsx --env-file-if-exists=.env src/read-payments.ts",
+    "lacre-e2e": "tsx --env-file-if-exists=.env src/lacre-e2e.ts",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
     "@aevum-kit/aevum": "workspace:*",
+    "@lacre/crypto": "workspace:*",
     "viem": "2.57.12"
   },
   "devDependencies": {
