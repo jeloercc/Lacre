@@ -1,0 +1,42 @@
+---
+paths:
+  - "web/**"
+---
+
+# Rules for Lacre's web app
+
+Full decisions in `docs/context/decisions.md` (6 and 7).
+
+## Architecture
+
+- **Static, no server:** no API routes, no relayer and no database. Remove the kit's `src/app/api/relay`.
+- **Injected browser wallets only**, with wagmi's `injected` connector. Remove RainbowKit and WalletConnect.
+- Network and reads through `@aevum-kit/aevum`: `getLogsChunked` and `type: "legacy"` transactions.
+- Read each invoice using the block number the contract stored.
+- All encryption and signing go through `packages/lacre-crypto`; components never call `@pqc-sdk/core` directly.
+
+## The 4 screens
+
+1. **Keys:** create with a passkey, mandatory encrypted backup, register in the contract.
+2. **Merchant:** create, encrypt, sign and publish the invoice.
+3. **Customer:** open, verify the signature and review merchant, amount and due date **before** signing the payment.
+4. **Receipts and control:** payments, rotate or revoke keys, and create or revoke the agent's mandate.
+
+## Secret keys (decision 6)
+
+- Main path: passkey with WebAuthn PRF. Fallback: password with Argon2id and AES-256-GCM.
+- The decrypted key lives only in memory and is wiped by the auto-lock.
+- Never store unencrypted keys in `localStorage`, `IndexedDB`, cookies, logs or error messages.
+- Argon2id parameters are chosen by measuring on the target browsers, not copied from memory.
+
+## CSP and dependencies
+
+- No third-party scripts. `connect-src` limited to `'self'` and the Aevum RPC.
+- No `'unsafe-inline'` or `'unsafe-eval'`. If Next.js needs inline scripts in the static build, check its official documentation for a hash-based solution before deciding.
+- Every new dependency must be justified; versions pinned in the lockfile.
+
+## Experience (challenge criteria)
+
+- Works on desktop and inside a mobile wallet browser.
+- Clear states (pending, confirmed, failed) and plain-language errors.
+- Accessible: review with `/ecc:frontend-a11y`. End-to-end tests with `/ecc:e2e-testing`.
