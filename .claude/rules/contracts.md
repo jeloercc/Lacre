@@ -26,6 +26,7 @@ Base: the official kit's `Checkout.sol` and its tooling. Full decisions in `docs
 - `cancelInvoice(id)`: only the invoice's merchant, only while Open. Status `Cancelled`, event `InvoiceCancelled`, still 3 slots. Tests: non-merchant can't cancel; paid can't be cancelled; cancelled can't be paid; cancelling twice reverts.
 - Per-invoice storage in 3 slots: (merchant + creation block + status + key version), (payer + amount) and ciphertext hash.
 - The ciphertext (padded to 1 KB blocks) and the signature go **only in the event**.
+- Size limits (decision 1, same values as `lacre-crypto`): signature exactly `SIGNATURE_BYTES = 3309`; ciphertext between `MIN_CIPHERTEXT_BYTES = 2174` and `MAX_CIPHERTEXT_BYTES = 17534`. Tests for empty, truncated and oversized inputs.
 - Invoice id = `keccak256(merchant, salt)`, with a random 32-byte salt from the merchant's client. Reject an id that already exists.
 - The payer is required (reject the zero address) and is covered by the signature. Each invoice has one recipient: the payer's registered X-Wing key.
 - No ML-DSA verifier in Solidity and **no `pq_` prefix** in any name.
