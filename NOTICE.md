@@ -1,5 +1,15 @@
 # Third-party notices
 
+## Lacre and the Aevum Starter Kit
+
+Lacre is based on [Aevum Starter Kit](https://github.com/qday-io/aevum-starter-kit) (MIT, © 2026 PQA Labs),
+starting from commit `e87bcff10fbaffcc920df658b2fdf79b4586b277`. The kit's [LICENSE](LICENSE) is kept unchanged,
+and its git history is kept in this repository; Lacre's own work is in the commits after that one.
+
+The tables below are the kit's dependencies. They will be updated as Lacre adds or removes dependencies.
+
+## The kit
+
 Aevum Starter Kit is MIT licensed (see [LICENSE](LICENSE)). It builds on the open-source projects below.
 None of their code is copied into this repository: the Solidity libraries are git submodules that keep
 their own LICENSE files, and the JavaScript packages are installed from npm.
