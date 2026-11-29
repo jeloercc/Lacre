@@ -18,7 +18,7 @@ Made with the user on 2026-11-26. Guiding rule: **maximum security first, then o
 
 **Rejected:** storing the invoice off-chain with only its hash on-chain. It depends on a server or IPFS, adds a part that can fail and moves evidence off Aevum.
 **Accepted risk:** if a customer's key leaks, their past invoices stay readable forever. Mitigated by key rotation (decision 2).
-**Size estimate (2026-11-28):** Aevum's block gas limit is 30,000,000 (`cast block latest`, read-only). A ~5.5 KB invoice transaction is estimated at roughly 250,000 gas: 21,000 base, about 16 gas per calldata byte (EIP-2028, ~90,000), about 8 gas per byte of event data (~45,000) and 3 new storage slots (~66,000). That is under 1% of a block. **The real proof is the first end-to-end run on Aevum in step 5. If it doesn't fit there, stop and tell the user.**
+**Size estimate (2026-11-28):** Aevum's block gas limit is 30,000,000 (`cast block latest`, read-only). A ~5.5 KB invoice transaction is estimated at roughly 250,000 gas: 21,000 base, about 16 gas per calldata byte (EIP-2028, ~90,000), about 8 gas per byte of event data (~45,000) and 3 new storage slots (~66,000). That is under 1% of a block. **Measured on `make fork` (2026-11-29):** `createInvoice` with a 2,174-byte ciphertext and a 3,309-byte signature used 239,233 gas (0.80% of the block gas limit); publishing an ML-DSA-65 key used 157,552 and an X-Wing key 133,353; the payment used 114,605. **The real proof is the first end-to-end run on Aevum in step 5. If it doesn't fit there, stop and tell the user.**
 
 ## 2. How the merchant gets the customer's encryption key
 

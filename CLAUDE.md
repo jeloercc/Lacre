@@ -79,6 +79,6 @@ Steps 1 and 2 are done by the user. You work on steps 3 to 8, except items marke
 
 ## Still to measure (do not assume the result)
 
-- Whether a ~5.5 KB invoice transaction fits on Aevum. Estimate: about 250,000 gas against a 30,000,000 block gas limit (see decision 1). The proof is the first end-to-end run on Aevum in step 5; if it doesn't fit, stop and tell the user.
+- Whether a ~5.5 KB invoice transaction fits on Aevum. Estimate: about 250,000 gas against a 30,000,000 block gas limit; measured on `make fork`: 239,233 gas (0.80%) (see decision 1). The proof is the first end-to-end run on Aevum in step 5; if it doesn't fit, stop and tell the user.
 - Whether PRF works on the machine used to record the demo.
 - QDay team answers about criteria weights, video length and ERC-8004.
