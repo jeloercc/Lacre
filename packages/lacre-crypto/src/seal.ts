@@ -1,8 +1,13 @@
 import { pqc, type PublicKey, type SecretKey } from '@pqc-sdk/core';
 import { invoiceId, keccak256 } from './hash.ts';
-import { concatBytes, parseBytes32, type Hex } from './hex.ts';
+import type { Hex } from './hex.ts';
 import { assertKey } from './keys.ts';
-import { encodeMessagePrefix, signatureContext } from './message.ts';
+import {
+  encodeMessagePrefix,
+  encodeSignedMessage,
+  signatureContext,
+  type InvoiceFieldsWithoutHash,
+} from './message.ts';
 import { pad } from './pad.ts';
 
 export interface SealInput {
@@ -34,21 +39,26 @@ export interface SealedInvoice {
  */
 export async function seal(input: SealInput): Promise<SealedInvoice> {
   const id = invoiceId(input.merchant, input.salt);
-  const prefix = encodeMessagePrefix({
+  const fields: InvoiceFieldsWithoutHash = {
     chainId: input.chainId,
     contract: input.contract,
     invoiceId: id,
     payer: input.payer,
     amount: input.amount,
-  });
+  };
+  encodeMessagePrefix(fields); // validates every field before any cryptography
   assertKey(input.payerEncryptionKey, 'x-wing', 'public', 'payerEncryptionKey');
   assertKey(input.merchantSigningKey, 'ml-dsa-65', 'secret', 'merchantSigningKey');
 
   const padded = pad(input.plaintext);
-  const ciphertext = await pqc.encrypt(padded, input.payerEncryptionKey);
-  padded.fill(0);
+  let ciphertext: Uint8Array;
+  try {
+    ciphertext = await pqc.encrypt(padded, input.payerEncryptionKey);
+  } finally {
+    padded.fill(0);
+  }
   const ciphertextHash = keccak256(ciphertext);
-  const message = concatBytes(prefix, parseBytes32(ciphertextHash, 'ciphertextHash'));
+  const message = encodeSignedMessage({ ...fields, ciphertextHash });
   const signature = await pqc.sign(message, input.merchantSigningKey, { context: signatureContext() });
   return { invoiceId: id, ciphertext, ciphertextHash, signature };
 }

@@ -18,8 +18,8 @@ import { concatBytes, parseAddress, parseBytes32, uint256 } from './hex.ts';
  * The signature also uses the ML-DSA context `signatureContext()` ("lacre-invoice-v1").
  */
 const VERSION_TAG_TEXT = 'lacre-invoice-v1';
-const CONTEXT_TEXT = 'lacre-invoice-v1';
-const VERSION_TAG_BYTES = 16;
+/** Intentionally the same text as the version tag: a new layout changes both together. */
+const CONTEXT_TEXT = VERSION_TAG_TEXT;
 export const MESSAGE_LENGTH = 184;
 /** The contract stores amounts as uint96. */
 export const MAX_AMOUNT = 2n ** 96n - 1n;
@@ -44,21 +44,25 @@ export function signatureContext(): Uint8Array {
 
 /** The full 184-byte message. Throws `LacreCryptoError` on any invalid field. */
 export function encodeSignedMessage(fields: InvoiceFields): Uint8Array {
-  return concatBytes(encodeMessagePrefix(fields), parseBytes32(fields.ciphertextHash, 'ciphertextHash'));
+  const message = concatBytes(
+    encodeMessagePrefix(fields),
+    parseBytes32(fields.ciphertextHash, 'ciphertextHash'),
+  );
+  // Defense in depth: every field is fixed-width, so any other length means validation was bypassed.
+  if (message.length !== MESSAGE_LENGTH) throw new Error(`signed message must be ${MESSAGE_LENGTH} bytes`);
+  return message;
 }
 
 /** Every field except the ciphertext hash, validated. Lets `seal` fail before doing any cryptography. */
 export function encodeMessagePrefix(fields: InvoiceFieldsWithoutHash): Uint8Array {
-  if (fields.chainId <= 0n || fields.chainId > MAX_CHAIN_ID) {
-    throw new LacreCryptoError('INVALID_CHAIN_ID', 'chainId must be positive and fit in 32 bytes');
+  if (typeof fields.chainId !== 'bigint' || fields.chainId <= 0n || fields.chainId > MAX_CHAIN_ID) {
+    throw new LacreCryptoError('INVALID_CHAIN_ID', 'chainId must be a positive bigint that fits in 32 bytes');
   }
-  if (fields.amount <= 0n || fields.amount > MAX_AMOUNT) {
-    throw new LacreCryptoError('INVALID_AMOUNT', 'amount must be between 1 and 2^96 - 1 base units');
+  if (typeof fields.amount !== 'bigint' || fields.amount <= 0n || fields.amount > MAX_AMOUNT) {
+    throw new LacreCryptoError('INVALID_AMOUNT', 'amount must be a bigint between 1 and 2^96 - 1 base units');
   }
-  const tag = new TextEncoder().encode(VERSION_TAG_TEXT);
-  if (tag.length !== VERSION_TAG_BYTES) throw new Error('version tag must be 16 bytes');
   return concatBytes(
-    tag,
+    new TextEncoder().encode(VERSION_TAG_TEXT),
     uint256(fields.chainId),
     parseAddress(fields.contract, 'contract'),
     parseBytes32(fields.invoiceId, 'invoiceId'),

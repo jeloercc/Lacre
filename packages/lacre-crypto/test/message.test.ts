@@ -97,3 +97,20 @@ test('chain id must be positive and fit in 32 bytes', () => {
   rejectsWith('INVALID_CHAIN_ID', { ...FIELDS, chainId: -1n });
   rejectsWith('INVALID_CHAIN_ID', { ...FIELDS, chainId: 2n ** 256n });
 });
+
+// ---------- runtime type guards (TypeScript types can be bypassed, e.g. by unvalidated JSON) ----------
+
+test('non-string hex fields are rejected instead of shrinking the message', () => {
+  const asArray = (value: string) => [value] as never;
+  rejectsWith('INVALID_ADDRESS', { ...FIELDS, contract: asArray(FIELDS.contract) });
+  rejectsWith('INVALID_ADDRESS', { ...FIELDS, payer: asArray(FIELDS.payer) });
+  rejectsWith('INVALID_BYTES32', { ...FIELDS, invoiceId: asArray(FIELDS.invoiceId) });
+  rejectsWith('INVALID_BYTES32', { ...FIELDS, ciphertextHash: asArray(FIELDS.ciphertextHash) });
+  rejectsWith('INVALID_ADDRESS', { ...FIELDS, payer: { toString: () => FIELDS.payer } as never });
+});
+
+test('a number where a bigint is expected gets a stable error code, not a TypeError', () => {
+  rejectsWith('INVALID_AMOUNT', { ...FIELDS, amount: 10_000 as never });
+  rejectsWith('INVALID_CHAIN_ID', { ...FIELDS, chainId: 44005 as never });
+  rejectsWith('INVALID_AMOUNT', { ...FIELDS, amount: '10000' as never });
+});

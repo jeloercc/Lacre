@@ -9,7 +9,8 @@ const MAX_UINT256 = 2n ** 256n - 1n;
 
 /** Strict: `0x` followed by exactly 40 hex characters. Case is not checked (no EIP-55). */
 export function parseAddress(value: string, field: string): Uint8Array {
-  if (!ADDRESS_PATTERN.test(value)) {
+  // typeof first: RegExp.test coerces its argument, so ['0x…'] would pass and then slice to nothing.
+  if (typeof value !== 'string' || !ADDRESS_PATTERN.test(value)) {
     throw new LacreCryptoError('INVALID_ADDRESS', `${field} must be 0x followed by 40 hex characters`);
   }
   return hexBodyToBytes(value.slice(2));
@@ -17,7 +18,7 @@ export function parseAddress(value: string, field: string): Uint8Array {
 
 /** Strict: `0x` followed by exactly 64 hex characters. */
 export function parseBytes32(value: string, field: string): Uint8Array {
-  if (!BYTES32_PATTERN.test(value)) {
+  if (typeof value !== 'string' || !BYTES32_PATTERN.test(value)) {
     throw new LacreCryptoError('INVALID_BYTES32', `${field} must be 0x followed by 64 hex characters`);
   }
   return hexBodyToBytes(value.slice(2));
