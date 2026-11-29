@@ -1,0 +1,139 @@
+// SPDX-License-Identifier: MIT
+pragma solidity ^0.8.24;
+
+import {LacreTestBase} from "./LacreTestBase.sol";
+import {KeyKind, InvoiceStatus, LacreTypes} from "../../src/lacre/LacreTypes.sol";
+
+contract InvoicesTest is LacreTestBase {
+    bytes32 constant SALT = keccak256("random 32-byte salt from the merchant's client");
+    uint256 constant INVOICE_SLOTS = 3;
+
+    function test_invoiceId_isKeccakOfMerchantAndSalt() public view {
+        assertEq(lacre.invoiceId(merchant, SALT), keccak256(abi.encode(merchant, SALT)));
+    }
+
+    function test_createInvoice_storesFieldsAndEmitsCiphertextAndSignature() public {
+        bytes32 expectedId = lacre.invoiceId(merchant, SALT);
+        vm.roll(777);
+        vm.expectEmit(true, true, true, true, address(lacre));
+        emit LacreTypes.InvoiceCreated(
+            expectedId, merchant, payer, PRICE, 1, 1, keccak256(CIPHERTEXT), CIPHERTEXT, SIGNATURE
+        );
+        bytes32 id = _create(SALT, payer, PRICE);
+
+        assertEq(id, expectedId);
+        LacreTypes.Invoice memory inv = lacre.invoiceOf(id);
+        assertEq(inv.merchant, merchant);
+        assertEq(inv.createdBlock, 777);
+        assertEq(uint8(inv.status), uint8(InvoiceStatus.Open));
+        assertEq(inv.signingKeyVersion, 1);
+        assertEq(inv.payer, payer);
+        assertEq(inv.amount, PRICE);
+        assertEq(inv.ciphertextHash, keccak256(CIPHERTEXT));
+    }
+
+    function test_createInvoice_writesExactlyThreeStorageSlots() public {
+        vm.record();
+        _create(SALT, payer, PRICE);
+        (, bytes32[] memory writes) = vm.accesses(address(lacre));
+
+        assertEq(_unique(writes), INVOICE_SLOTS, "invoice must use exactly 3 slots");
+    }
+
+    function test_createInvoice_storesCurrentKeyVersionAfterRotation() public {
+        _publish(merchant, KeyKind.Signing, "merchant ml-dsa-65 public key v2");
+        bytes32 id = _create(SALT, payer, PRICE);
+        assertEq(lacre.invoiceOf(id).signingKeyVersion, 2);
+    }
+
+    function test_createInvoice_revertsWithoutSigningKey() public {
+        vm.prank(stranger);
+        vm.expectRevert(abi.encodeWithSelector(LacreTypes.NoKey.selector, stranger, KeyKind.Signing));
+        lacre.createInvoice(SALT, payer, PRICE, CIPHERTEXT, SIGNATURE);
+    }
+
+    function test_createInvoice_revertsWithRevokedSigningKey() public {
+        vm.prank(merchant);
+        lacre.revokeKey(KeyKind.Signing);
+        vm.prank(merchant);
+        vm.expectRevert(
+            abi.encodeWithSelector(LacreTypes.KeyAlreadyRevoked.selector, merchant, KeyKind.Signing)
+        );
+        lacre.createInvoice(SALT, payer, PRICE, CIPHERTEXT, SIGNATURE);
+    }
+
+    function test_createInvoice_revertsOnDuplicateId() public {
+        bytes32 id = _create(SALT, payer, PRICE);
+        vm.prank(merchant);
+        vm.expectRevert(abi.encodeWithSelector(LacreTypes.InvoiceExists.selector, id));
+        lacre.createInvoice(SALT, payer, PRICE, CIPHERTEXT, SIGNATURE);
+    }
+
+    function test_createInvoice_anotherMerchantCannotClaimTheSameId() public {
+        bytes32 id = _create(SALT, payer, PRICE);
+        _publish(stranger, KeyKind.Signing, "stranger ml-dsa-65 key");
+        vm.prank(stranger);
+        bytes32 strangerId = lacre.createInvoice(SALT, payer, PRICE, CIPHERTEXT, SIGNATURE);
+
+        assertTrue(strangerId != id);
+        assertEq(lacre.invoiceOf(id).merchant, merchant);
+    }
+
+    function test_createInvoice_revertsOnZeroPayer() public {
+        vm.prank(merchant);
+        vm.expectRevert(LacreTypes.ZeroAddress.selector);
+        lacre.createInvoice(SALT, address(0), PRICE, CIPHERTEXT, SIGNATURE);
+    }
+
+    function test_createInvoice_revertsOnZeroAmount() public {
+        vm.prank(merchant);
+        vm.expectRevert(LacreTypes.ZeroAmount.selector);
+        lacre.createInvoice(SALT, payer, 0, CIPHERTEXT, SIGNATURE);
+    }
+
+    function test_createInvoice_revertsWhenPayerHasNoEncryptionKey() public {
+        vm.prank(merchant);
+        vm.expectRevert(abi.encodeWithSelector(LacreTypes.NoKey.selector, stranger, KeyKind.Encryption));
+        lacre.createInvoice(SALT, stranger, PRICE, CIPHERTEXT, SIGNATURE);
+    }
+
+    function test_createInvoice_revertsWhenPayerEncryptionKeyRevoked() public {
+        vm.prank(payer);
+        lacre.revokeKey(KeyKind.Encryption);
+        vm.prank(merchant);
+        vm.expectRevert(
+            abi.encodeWithSelector(LacreTypes.KeyAlreadyRevoked.selector, payer, KeyKind.Encryption)
+        );
+        lacre.createInvoice(SALT, payer, PRICE, CIPHERTEXT, SIGNATURE);
+    }
+
+    function test_createInvoice_revertsOnEmptyCiphertext() public {
+        vm.prank(merchant);
+        vm.expectRevert(LacreTypes.EmptyCiphertext.selector);
+        lacre.createInvoice(SALT, payer, PRICE, "", SIGNATURE);
+    }
+
+    function test_createInvoice_revertsOnEmptySignature() public {
+        vm.prank(merchant);
+        vm.expectRevert(LacreTypes.EmptySignature.selector);
+        lacre.createInvoice(SALT, payer, PRICE, CIPHERTEXT, "");
+    }
+
+    function testFuzz_createInvoice_anySaltAndAmount(bytes32 salt, uint96 amount) public {
+        amount = uint96(bound(amount, 1, type(uint96).max));
+        bytes32 id = _create(salt, payer, amount);
+
+        assertEq(id, keccak256(abi.encode(merchant, salt)));
+        assertEq(lacre.invoiceOf(id).amount, amount);
+    }
+
+    function _unique(bytes32[] memory slots) private pure returns (uint256 count) {
+        for (uint256 i = 0; i < slots.length; i++) {
+            bool seen = false;
+            for (uint256 j = 0; j < i; j++) {
+                if (slots[j] == slots[i]) seen = true;
+            }
+            if (!seen) count++;
+        }
+    }
+}
