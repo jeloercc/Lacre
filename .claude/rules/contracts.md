@@ -44,7 +44,7 @@ Base: the official kit's `Checkout.sol` and its tooling. Full decisions in `docs
 - If the payer has a mandate, the contract enforces it on every payment and rejects anything outside it.
 - Revocation takes effect immediately.
 - **Two-step binding:** the agent address calls `acceptOwner(owner)` from its own wallet first; only that owner can then set its mandate. Tests: setting a mandate without acceptance reverts, and a stranger can't block someone else's address.
-- Once an address has accepted an owner it is an agent: every payment from it needs an active mandate. The binding is one-time (pending user confirmation; see decision 4).
+- Once an address has accepted an owner it is an agent: every payment from it needs an active mandate. **The binding is permanent:** `acceptOwner` works once per address; a different owner needs a new agent address (confirmed, decision 4). Test: a second `acceptOwner` reverts.
 - **A revoked or expired mandate keeps blocking every payment from that agent address.** Revoking must never turn the agent back into an ordinary payer. Test: after revocation, and after expiry, a payment from the agent address to an invoice addressed to it is rejected.
 - **Revocation is permanent** for that address: setting a new mandate after revocation reverts (test).
 - **Expiry can be renewed** by the same owner: an expired agent can't pay; after renewal it can (test).

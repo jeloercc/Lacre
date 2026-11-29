@@ -123,6 +123,15 @@ contract MandateTest is LacreTestBase {
         );
     }
 
+    function test_spentToday_isZeroOnANewUtcDayBeforeAnyPayment() public {
+        _bindAgent();
+        _pay(agent, agentKey, _agentInvoice("yesterday", PRICE));
+        assertEq(lacre.spentToday(agent), PRICE);
+
+        vm.warp((block.timestamp / DAY + 1) * DAY); // 00:00 UTC the next day
+        assertEq(lacre.spentToday(agent), 0);
+    }
+
     /// @dev Fixed UTC day: spending resets at 00:00 UTC, not 24 hours after the first payment.
     function test_dailyCap_resetsAtUtcMidnightNotAfterRolling24Hours() public {
         vm.warp(10 * DAY + DAY - 60); // 23:59 UTC
