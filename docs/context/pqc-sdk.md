@@ -14,6 +14,25 @@
 - **`context` must be a `Uint8Array`** of up to 255 bytes. Passing a string throws (tested). Lacre uses `new TextEncoder().encode('lacre-invoice-v1')`.
 - When deserializing keys that come from the registry, always pass the expected algorithm and use.
 
+## The signed invoice message (`packages/lacre-crypto/src/message.ts`)
+
+The merchant signs a fixed-width, 184-byte message with ML-DSA-65 and context `lacre-invoice-v1`. Every field has a fixed size and there are no variable-length fields, so the encoding can't be ambiguous.
+
+| Offset | Size | Field |
+| --- | --- | --- |
+| 0 | 16 | Version tag, ASCII `lacre-invoice-v1` |
+| 16 | 32 | Chain id, uint256 big-endian |
+| 48 | 20 | Lacre contract address |
+| 68 | 32 | Invoice id = `keccak256(abi.encode(merchant, salt))` |
+| 100 | 20 | Payer address |
+| 120 | 32 | Amount in tUSD8 base units (6 decimals), uint256 big-endian, 1 to 2^96 − 1 |
+| 152 | 32 | keccak256 of the ciphertext |
+
+- Addresses must be `0x` plus exactly 40 hex characters, and 32-byte values `0x` plus exactly 64, checked before converting. Address case is not checked (no EIP-55).
+- The merchant is bound through the invoice id, and the contract only lets the owner of the registered signing key create invoices.
+- keccak256 and the invoice id are cross-checked against Foundry-computed vectors in `contracts/test/lacre/CrossCheckVectors.t.sol` and `packages/lacre-crypto/test/vectors.test.ts`.
+- A new layout must use a new version tag and context (for example `lacre-invoice-v2`).
+
 ## Real measurements (2026-11-26, headless Chrome 153)
 
 | Measurement | Value |
