@@ -7,7 +7,8 @@
 - Encryption (KEM) algorithms: `'ml-kem-512' | 'ml-kem-768' | 'ml-kem-1024' | 'x-wing'`. X-Wing is the X25519 + ML-KEM-768 hybrid (draft-connolly-cfrg-xwing-kem) and is the default.
 - Signature algorithms: `'ml-dsa-44' | 'ml-dsa-65' | 'ml-dsa-87'`. **Lacre uses ML-DSA-65.**
 - The `pqc` object:
-  - `pqc.keys.generate()` (X-Wing) and `pqc.keys.generate({ algorithm: 'ml-dsa-65' })`
+  - `pqc.keys.generate({ algorithm: 'x-wing' })` and `pqc.keys.generate({ algorithm: 'ml-dsa-65' })`
+  - **The no-argument default is inconsistent in 0.12.0:** the `generate()` overload in `dist/index.d.ts` is typed as returning an X-Wing pair, but the doc comment on the `pqc` object says the default is still `ml-kem-768` until v1.0. **Lacre never relies on the default:** it always passes `{ algorithm: 'x-wing' }` or `{ algorithm: 'ml-dsa-65' }` explicitly, and `lacre-crypto` checks a key's algorithm and use at runtime before using it.
   - `pqc.keys.serialize(key)` → string; `pqc.keys.deserialize(string, { algorithm, use })` checks the expected algorithm and use
   - `pqc.encrypt(data, publicKey)` and `pqc.decrypt(ciphertext, secretKey)`
   - `pqc.sign(data, secretKey, { context })` and `pqc.verify(data, signature, publicKey, { context })` → `boolean`
