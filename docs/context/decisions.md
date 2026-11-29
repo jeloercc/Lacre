@@ -51,7 +51,11 @@ Made with the user on 2026-11-26. Guiding rule: **maximum security first, then o
 
 - **Limits in the contract:** a mandate the owner gives the agent, with a per-invoice cap, a daily cap, allowed merchants, expiry and immediate revocation. If someone takes over the agent's machine, the limits still hold.
 - **The mandate is keyed by the agent's address** and set by its owner. The payer on an invoice the agent pays is the agent's own address, so the agent pays only invoices addressed to itself and decrypts them with its own X-Wing key.
-- **A revoked or expired mandate keeps blocking** every payment from that agent address. Revoking never turns the agent back into an ordinary payer. A test covers this.
+- **Two-step binding:** the agent address first accepts its owner with a transaction from its own wallet; only then can that owner set its mandate. Nobody can set a mandate on an address that did not accept them, so a stranger cannot turn someone else's address into a blocked agent. Tests: a mandate set without acceptance is rejected, and a stranger cannot block someone else's address.
+- **Once an address has accepted an owner, it is an agent for good:** every Lacre payment from it needs an active mandate. The binding is one-time; the agent cannot later accept a different owner. *(Proposed by Claude on 2026-11-28 so a stolen agent key can't bind itself to a new owner with a larger mandate; pending the user's confirmation.)*
+- **A revoked or expired mandate keeps blocking** every payment from that agent address. Revoking never turns the agent back into an ordinary payer.
+- **Revocation is permanent** for that address: the owner sets up a new agent at a new address. Tests: a revoked agent can't pay, and its owner can't set a new mandate for it.
+- **Expiry is different:** an expired mandate blocks payments while expired, but the same owner can renew it. Tests: an expired agent can't pay; after the owner renews, it can pay again.
 - **Daily cap = fixed UTC day** (`block.timestamp / 1 days`). Spending resets at 00:00 UTC, not 24 hours after the first payment.
 - **Audit:** owners follow their agent through on-chain events (payments, mandate changes) and the mandate's current state.
 - **The agent's own wallet** holding only what it may spend. Outside Lacre, that balance is the real cap.
