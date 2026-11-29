@@ -168,6 +168,35 @@ contract MandateTest is LacreTestBase {
 
     // ---------- revocation: immediate and permanent ----------
 
+    function test_revokeBeforeAnyMandate_isAllowedAndPermanent() public {
+        vm.prank(agent);
+        lacre.acceptOwner(owner);
+        vm.prank(owner);
+        lacre.revokeMandate(agent);
+
+        vm.prank(owner);
+        vm.expectRevert(abi.encodeWithSelector(LacreTypes.AgentRevoked.selector, agent));
+        lacre.setMandate(agent, PER_INVOICE_CAP, DAILY_CAP, uint64(block.timestamp + MANDATE_LIFETIME));
+        bytes32 id = _agentInvoice("revoked-early", PRICE);
+        _payExpectRevert(agent, agentKey, id, abi.encodeWithSelector(LacreTypes.AgentRevoked.selector, agent));
+    }
+
+    function test_renewal_keepsTodaysSpending() public {
+        _bindAgent();
+        _pay(agent, agentKey, _agentInvoice("before-renewal", PER_INVOICE_CAP));
+        _setMandate(uint64(block.timestamp) + 2 * MANDATE_LIFETIME);
+
+        assertEq(lacre.spentToday(agent), PER_INVOICE_CAP);
+        bytes32 id = _agentInvoice("after-renewal", PRICE + 1);
+        uint256 spentAfter = PER_INVOICE_CAP + PRICE + 1;
+        _payExpectRevert(
+            agent,
+            agentKey,
+            id,
+            abi.encodeWithSelector(LacreTypes.OverDailyCap.selector, spentAfter, DAILY_CAP)
+        );
+    }
+
     function test_revokedMandate_blocksPaymentImmediately() public {
         _bindAgent();
         bytes32 id = _agentInvoice("revoked", PRICE);

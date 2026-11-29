@@ -36,6 +36,8 @@ abstract contract LacreMandates is LacreTypes {
     }
 
     /// @notice Set or renew the agent's caps (6-decimal tUSD8 units) and expiry (unix seconds).
+    /// @dev Today's spending is kept across a change or renewal: lowering the daily cap below what was
+    ///      already spent today blocks further payments until 00:00 UTC.
     function setMandate(address agent, uint96 perInvoiceCap, uint96 dailyCap, uint64 expiresAt)
         external
         onlyActiveOwner(agent)

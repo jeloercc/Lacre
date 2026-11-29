@@ -16,7 +16,8 @@ import {KeyKind, InvoiceStatus} from "./LacreTypes.sol";
 ///        verified off-chain with the pqc-sdk core library (decision 5). No `pq_` prefix anywhere.
 ///      - Payment is `receiveWithAuthorization` only, submitted by the payer (decision 3). There is no
 ///        approve + pay path and no relayer. Tokens pass through this contract and go to the merchant
-///        in the same transaction; the contract's balance is zero after every call.
+///        in the same transaction; the contract's balance is zero after every call. tUSD8 sent to
+///        this contract directly (outside Lacre) cannot be recovered: there is no admin or sweep.
 contract Lacre is LacreKeyRegistry, LacreMandates, ReentrancyGuard {
     using SafeERC20 for IERC20;
 
@@ -91,6 +92,8 @@ contract Lacre is LacreKeyRegistry, LacreMandates, ReentrancyGuard {
     ///         `to` = this contract, `value` = the stored amount and `nonce` = `authorizationNonce(id)`.
     /// @dev `from` is always `msg.sender`, which must be the invoice's payer: the payer submits their
     ///      own transaction. A signature for any other amount or nonce is rejected by the token.
+    ///      Only `validBefore` is capped (now + 1 hour); `validAfter` is checked by the token, so the
+    ///      usable window is never longer than 1 hour from this call.
     function payWithAuthorization(
         bytes32 id,
         uint256 validAfter,
