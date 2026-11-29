@@ -4,7 +4,7 @@ pragma solidity ^0.8.24;
 import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 import {LacreTestBase} from "./LacreTestBase.sol";
 import {Lacre} from "../../src/lacre/Lacre.sol";
-import {InvoiceStatus, LacreTypes} from "../../src/lacre/LacreTypes.sol";
+import {KeyKind, InvoiceStatus, LacreTypes} from "../../src/lacre/LacreTypes.sol";
 import {MockUSD8} from "../../src/mocks/MockUSD8.sol";
 
 contract PaymentTest is LacreTestBase {
@@ -113,6 +113,45 @@ contract PaymentTest is LacreTestBase {
 
     function test_authorizationNonce_isBoundToContractAndInvoice() public view {
         assertEq(lacre.authorizationNonce(id), keccak256(abi.encode(address(lacre), id)));
+    }
+
+    // ---------- signing key version at payment time (decision 5) ----------
+
+    function test_pay_revertsAfterSigningVersionIsRevoked() public {
+        vm.prank(merchant);
+        lacre.revokeKey(KeyKind.Signing, 1);
+        _payExpectRevert(
+            payer, payerKey, id, abi.encodeWithSelector(LacreTypes.InvoiceKeyRevoked.selector, id, 1)
+        );
+        assertEq(token.balanceOf(merchant), 0);
+    }
+
+    function test_pay_stillWorksAfterRotation() public {
+        _publish(merchant, KeyKind.Signing, "merchant ml-dsa-65 public key v2");
+        _pay(payer, payerKey, id);
+        assertEq(token.balanceOf(merchant), PRICE);
+    }
+
+    function test_pay_revokingOlderVersionBlocksOnlyItsInvoices() public {
+        _publish(merchant, KeyKind.Signing, "merchant ml-dsa-65 public key v2");
+        bytes32 signedWithV2 = _create(keccak256("salt-v2"), payer, PRICE);
+        vm.prank(merchant);
+        lacre.revokeKey(KeyKind.Signing, 1);
+
+        _payExpectRevert(
+            payer, payerKey, id, abi.encodeWithSelector(LacreTypes.InvoiceKeyRevoked.selector, id, 1)
+        );
+        _pay(payer, payerKey, signedWithV2);
+        assertEq(token.balanceOf(merchant), PRICE);
+    }
+
+    function test_pay_onlyTheKeyOwnerCanRevokeTheVersion() public {
+        vm.prank(stranger);
+        vm.expectRevert(abi.encodeWithSelector(LacreTypes.NoKey.selector, stranger, KeyKind.Signing));
+        lacre.revokeKey(KeyKind.Signing, 1);
+
+        _pay(payer, payerKey, id);
+        assertEq(token.balanceOf(merchant), PRICE);
     }
 
     /// @dev decision 3: there is no approve + pay path, and no fallback that could accept one.

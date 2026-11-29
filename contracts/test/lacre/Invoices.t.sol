@@ -54,7 +54,7 @@ contract InvoicesTest is LacreTestBase {
 
     function test_createInvoice_revertsWithRevokedSigningKey() public {
         vm.prank(merchant);
-        lacre.revokeKey(KeyKind.Signing);
+        lacre.revokeKey(KeyKind.Signing, 1);
         vm.prank(merchant);
         vm.expectRevert(
             abi.encodeWithSelector(LacreTypes.KeyAlreadyRevoked.selector, merchant, KeyKind.Signing)
@@ -99,7 +99,7 @@ contract InvoicesTest is LacreTestBase {
 
     function test_createInvoice_revertsWhenPayerEncryptionKeyRevoked() public {
         vm.prank(payer);
-        lacre.revokeKey(KeyKind.Encryption);
+        lacre.revokeKey(KeyKind.Encryption, 1);
         vm.prank(merchant);
         vm.expectRevert(
             abi.encodeWithSelector(LacreTypes.KeyAlreadyRevoked.selector, payer, KeyKind.Encryption)
@@ -117,6 +117,82 @@ contract InvoicesTest is LacreTestBase {
         vm.prank(merchant);
         vm.expectRevert(LacreTypes.EmptySignature.selector);
         lacre.createInvoice(SALT, payer, PRICE, CIPHERTEXT, "");
+    }
+
+    function test_createInvoice_revertsWhenActiveSigningVersionRevokedAfterRotation() public {
+        _publish(merchant, KeyKind.Signing, "merchant ml-dsa-65 public key v2");
+        vm.prank(merchant);
+        lacre.revokeKey(KeyKind.Signing, 2);
+        vm.prank(merchant);
+        vm.expectRevert(
+            abi.encodeWithSelector(LacreTypes.KeyAlreadyRevoked.selector, merchant, KeyKind.Signing)
+        );
+        lacre.createInvoice(SALT, payer, PRICE, CIPHERTEXT, SIGNATURE);
+    }
+
+    // ---------- cancellation ----------
+
+    function test_cancelInvoice_marksCancelledAndEmitsWritingOneSlot() public {
+        bytes32 id = _create(SALT, payer, PRICE);
+        vm.expectEmit(true, true, false, false, address(lacre));
+        emit LacreTypes.InvoiceCancelled(id, merchant);
+        vm.record();
+        vm.prank(merchant);
+        lacre.cancelInvoice(id);
+        (, bytes32[] memory writes) = vm.accesses(address(lacre));
+
+        assertEq(uint8(lacre.invoiceOf(id).status), uint8(InvoiceStatus.Cancelled));
+        assertEq(_unique(writes), 1, "cancel only rewrites slot 1");
+    }
+
+    function test_cancelInvoice_revertsForNonMerchant() public {
+        bytes32 id = _create(SALT, payer, PRICE);
+        vm.prank(stranger);
+        vm.expectRevert(abi.encodeWithSelector(LacreTypes.NotMerchant.selector, stranger, merchant));
+        lacre.cancelInvoice(id);
+    }
+
+    function test_cancelInvoice_revertsForUnknownInvoice() public {
+        bytes32 unknown = lacre.invoiceId(merchant, SALT);
+        vm.prank(merchant);
+        vm.expectRevert(abi.encodeWithSelector(LacreTypes.UnknownInvoice.selector, unknown));
+        lacre.cancelInvoice(unknown);
+    }
+
+    function test_cancelInvoice_revertsWhenPaid() public {
+        bytes32 id = _create(SALT, payer, PRICE);
+        _pay(payer, payerKey, id);
+        vm.prank(merchant);
+        vm.expectRevert(abi.encodeWithSelector(LacreTypes.AlreadyPaid.selector, id));
+        lacre.cancelInvoice(id);
+    }
+
+    function test_cancelInvoice_revertsWhenCancelledTwice() public {
+        bytes32 id = _create(SALT, payer, PRICE);
+        vm.startPrank(merchant);
+        lacre.cancelInvoice(id);
+        vm.expectRevert(abi.encodeWithSelector(LacreTypes.AlreadyCancelled.selector, id));
+        lacre.cancelInvoice(id);
+        vm.stopPrank();
+    }
+
+    function test_cancelledInvoice_cannotBePaid() public {
+        bytes32 id = _create(SALT, payer, PRICE);
+        vm.prank(merchant);
+        lacre.cancelInvoice(id);
+        _payExpectRevert(
+            payer, payerKey, id, abi.encodeWithSelector(LacreTypes.AlreadyCancelled.selector, id)
+        );
+        assertEq(token.balanceOf(merchant), 0);
+    }
+
+    function test_cancelledInvoice_idCannotBeReused() public {
+        bytes32 id = _create(SALT, payer, PRICE);
+        vm.prank(merchant);
+        lacre.cancelInvoice(id);
+        vm.prank(merchant);
+        vm.expectRevert(abi.encodeWithSelector(LacreTypes.InvoiceExists.selector, id));
+        lacre.createInvoice(SALT, payer, PRICE, CIPHERTEXT, SIGNATURE);
     }
 
     function testFuzz_createInvoice_anySaltAndAmount(bytes32 salt, uint96 amount) public {

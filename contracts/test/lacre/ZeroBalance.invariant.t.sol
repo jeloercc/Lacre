@@ -4,7 +4,7 @@ pragma solidity ^0.8.24;
 import {Test} from "forge-std/Test.sol";
 import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 import {Lacre} from "../../src/lacre/Lacre.sol";
-import {KeyKind} from "../../src/lacre/LacreTypes.sol";
+import {KeyKind, InvoiceStatus} from "../../src/lacre/LacreTypes.sol";
 import {MockUSD8} from "../../src/mocks/MockUSD8.sol";
 import {Signing} from "../Signing.sol";
 
@@ -60,7 +60,7 @@ contract LacreHandler is Test {
 
     function pay(uint256 index) external {
         if (ids.length == 0) return;
-        bytes32 id = ids[index % ids.length];
+        bytes32 id = _findPayable(index);
         address from = lacre.invoiceOf(id).payer;
         uint256 key = from == agent ? agentKey : payerKey;
         uint96 amount = lacre.invoiceOf(id).amount;
@@ -82,6 +82,35 @@ contract LacreHandler is Test {
     function revokeAgent() external {
         vm.prank(owner);
         try lacre.revokeMandate(agent) {} catch {}
+    }
+
+    /// @dev Starting at `index`, the first open invoice whose signing version isn't revoked. Falls back
+    ///      to `ids[index]` (whose payment will revert) when none is left.
+    function _findPayable(uint256 index) internal view returns (bytes32) {
+        for (uint256 i = 0; i < ids.length; i++) {
+            bytes32 candidate = ids[(index % ids.length + i) % ids.length];
+            Lacre.Invoice memory inv = lacre.invoiceOf(candidate);
+            bool open = inv.status == InvoiceStatus.Open;
+            if (open && !lacre.keyVersion(merchant, KeyKind.Signing, inv.signingKeyVersion).revoked) {
+                return candidate;
+            }
+        }
+        return ids[index % ids.length];
+    }
+
+    function cancel(uint256 index) external {
+        if (ids.length == 0) return;
+        vm.prank(merchant);
+        try lacre.cancelInvoice(ids[index % ids.length]) {} catch {}
+    }
+
+    /// @dev Rotates the merchant's signing key and revokes the previous version, which blocks the
+    ///      open invoices it signed while new invoices keep working.
+    function rotateAndRevokePrevious() external {
+        vm.startPrank(merchant);
+        uint24 version = lacre.publishKey(KeyKind.Signing, abi.encode("merchant key", saltCounter++));
+        lacre.revokeKey(KeyKind.Signing, version - 1);
+        vm.stopPrank();
     }
 }
 

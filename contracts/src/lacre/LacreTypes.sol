@@ -8,25 +8,22 @@ enum KeyKind {
     Signing
 }
 
-/// @notice Invoice lifecycle. `None` means the id was never created.
+/// @notice Invoice lifecycle: Open → Paid, or Open → Cancelled. `None` means the id was never created.
 enum InvoiceStatus {
     None,
     Open,
-    Paid
+    Paid,
+    Cancelled
 }
 
 /// @title LacreTypes
 /// @notice Shared structs, events and errors for Lacre's key registry, agent mandates and invoices.
 interface LacreTypes {
     /// @dev Storage for one key version. The full key lives only in `KeyPublished`.
+    ///      Each version can be revoked on its own; rotation revokes nothing.
     struct KeyVersion {
         bytes32 keyHash;
         uint64 blockNumber;
-    }
-
-    /// @dev The active version of an account's key of one kind. Version 0 means none yet.
-    struct ActiveKey {
-        uint24 version;
         bool revoked;
     }
 
@@ -76,6 +73,7 @@ interface LacreTypes {
     error EmptyKey();
     error KeyTooLong(uint256 length, uint256 max);
     error NoKey(address account, KeyKind kind);
+    error UnknownKeyVersion(address account, KeyKind kind, uint24 version);
     error KeyAlreadyRevoked(address account, KeyKind kind);
 
     // ---------- agent mandates ----------
@@ -108,6 +106,7 @@ interface LacreTypes {
         bytes signature
     );
     event InvoicePaid(bytes32 indexed id, address indexed payer, address indexed merchant, uint96 amount);
+    event InvoiceCancelled(bytes32 indexed id, address indexed merchant);
 
     error ZeroAddress();
     error ZeroAmount();
@@ -116,6 +115,9 @@ interface LacreTypes {
     error InvoiceExists(bytes32 id);
     error UnknownInvoice(bytes32 id);
     error AlreadyPaid(bytes32 id);
+    error AlreadyCancelled(bytes32 id);
+    error NotMerchant(address caller, address merchant);
     error NotPayer(address caller, address payer);
+    error InvoiceKeyRevoked(bytes32 id, uint24 signingKeyVersion);
     error AuthorizationTooLong(uint256 validBefore, uint256 maxValidBefore);
 }

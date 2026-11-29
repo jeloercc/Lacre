@@ -103,9 +103,11 @@ contract Lacre is LacreKeyRegistry, LacreMandates, ReentrancyGuard {
         bytes32 s
     ) external nonReentrant {
         Invoice memory invoice = _invoices[id];
-        if (invoice.status == InvoiceStatus.None) revert UnknownInvoice(id);
-        if (invoice.status == InvoiceStatus.Paid) revert AlreadyPaid(id);
+        _requireOpen(id, invoice.status);
         if (msg.sender != invoice.payer) revert NotPayer(msg.sender, invoice.payer);
+        if (_isRevoked(invoice.merchant, KeyKind.Signing, invoice.signingKeyVersion)) {
+            revert InvoiceKeyRevoked(id, invoice.signingKeyVersion);
+        }
         uint256 maxValidBefore = block.timestamp + MAX_AUTHORIZATION_WINDOW;
         if (validBefore > maxValidBefore) revert AuthorizationTooLong(validBefore, maxValidBefore);
         _enforceMandate(invoice.payer, invoice.merchant, invoice.amount);
@@ -130,7 +132,25 @@ contract Lacre is LacreKeyRegistry, LacreMandates, ReentrancyGuard {
         token.safeTransfer(invoice.merchant, invoice.amount);
     }
 
+    /// @notice Cancel an open invoice. Only its merchant can, and a cancelled invoice can never be paid.
+    ///         The id stays taken, so the same salt can't be reused.
+    function cancelInvoice(bytes32 id) external {
+        Invoice memory invoice = _invoices[id];
+        if (invoice.status == InvoiceStatus.None) revert UnknownInvoice(id);
+        if (msg.sender != invoice.merchant) revert NotMerchant(msg.sender, invoice.merchant);
+        _requireOpen(id, invoice.status);
+
+        _invoices[id].status = InvoiceStatus.Cancelled;
+        emit InvoiceCancelled(id, msg.sender);
+    }
+
     function invoiceOf(bytes32 id) external view returns (Invoice memory) {
         return _invoices[id];
+    }
+
+    function _requireOpen(bytes32 id, InvoiceStatus status) private pure {
+        if (status == InvoiceStatus.None) revert UnknownInvoice(id);
+        if (status == InvoiceStatus.Paid) revert AlreadyPaid(id);
+        if (status == InvoiceStatus.Cancelled) revert AlreadyCancelled(id);
     }
 }

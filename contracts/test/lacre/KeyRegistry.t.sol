@@ -57,7 +57,7 @@ contract KeyRegistryTest is LacreTestBase {
         vm.expectEmit(true, true, true, true, address(lacre));
         emit LacreTypes.KeyRevoked(payer, KeyKind.Encryption, 1);
         vm.prank(payer);
-        lacre.revokeKey(KeyKind.Encryption);
+        lacre.revokeKey(KeyKind.Encryption, 1);
 
         (uint24 active, bool revoked) = lacre.activeKey(payer, KeyKind.Encryption);
         assertEq(active, 1);
@@ -67,23 +67,23 @@ contract KeyRegistryTest is LacreTestBase {
     function test_revokeKey_revertsWithoutKey() public {
         vm.prank(stranger);
         vm.expectRevert(abi.encodeWithSelector(LacreTypes.NoKey.selector, stranger, KeyKind.Signing));
-        lacre.revokeKey(KeyKind.Signing);
+        lacre.revokeKey(KeyKind.Signing, 1);
     }
 
     function test_revokeKey_revertsWhenAlreadyRevoked() public {
         vm.startPrank(payer);
-        lacre.revokeKey(KeyKind.Encryption);
+        lacre.revokeKey(KeyKind.Encryption, 1);
         vm.expectRevert(
             abi.encodeWithSelector(LacreTypes.KeyAlreadyRevoked.selector, payer, KeyKind.Encryption)
         );
-        lacre.revokeKey(KeyKind.Encryption);
+        lacre.revokeKey(KeyKind.Encryption, 1);
         vm.stopPrank();
     }
 
     function test_revokeKey_strangerCannotTouchSomeoneElsesKey() public {
         vm.prank(stranger);
         vm.expectRevert(abi.encodeWithSelector(LacreTypes.NoKey.selector, stranger, KeyKind.Encryption));
-        lacre.revokeKey(KeyKind.Encryption);
+        lacre.revokeKey(KeyKind.Encryption, 1);
 
         (, bool revoked) = lacre.activeKey(payer, KeyKind.Encryption);
         assertFalse(revoked);
@@ -91,12 +91,49 @@ contract KeyRegistryTest is LacreTestBase {
 
     function test_publishKey_afterRevocationCreatesActiveNewVersion() public {
         vm.prank(payer);
-        lacre.revokeKey(KeyKind.Encryption);
+        lacre.revokeKey(KeyKind.Encryption, 1);
         uint24 version = _publish(payer, KeyKind.Encryption, NEW_KEY);
 
         (uint24 active, bool revoked) = lacre.activeKey(payer, KeyKind.Encryption);
         assertEq(version, 2);
         assertEq(active, 2);
         assertFalse(revoked);
+    }
+
+    // ---------- per-version revocation ----------
+
+    function test_rotation_revokesNothing() public {
+        _publish(merchant, KeyKind.Signing, NEW_KEY);
+        assertFalse(lacre.keyVersion(merchant, KeyKind.Signing, 1).revoked);
+        assertFalse(lacre.keyVersion(merchant, KeyKind.Signing, 2).revoked);
+    }
+
+    function test_revokeKey_canRevokeAnOlderVersionAfterRotation() public {
+        _publish(merchant, KeyKind.Signing, NEW_KEY);
+        vm.expectEmit(true, true, true, true, address(lacre));
+        emit LacreTypes.KeyRevoked(merchant, KeyKind.Signing, 1);
+        vm.prank(merchant);
+        lacre.revokeKey(KeyKind.Signing, 1);
+
+        assertTrue(lacre.keyVersion(merchant, KeyKind.Signing, 1).revoked);
+        (uint24 active, bool activeRevoked) = lacre.activeKey(merchant, KeyKind.Signing);
+        assertEq(active, 2);
+        assertFalse(activeRevoked);
+    }
+
+    function test_revokeKey_revertsForVersionZero() public {
+        vm.prank(merchant);
+        vm.expectRevert(
+            abi.encodeWithSelector(LacreTypes.UnknownKeyVersion.selector, merchant, KeyKind.Signing, 0)
+        );
+        lacre.revokeKey(KeyKind.Signing, 0);
+    }
+
+    function test_revokeKey_revertsForVersionNotPublishedYet() public {
+        vm.prank(merchant);
+        vm.expectRevert(
+            abi.encodeWithSelector(LacreTypes.UnknownKeyVersion.selector, merchant, KeyKind.Signing, 2)
+        );
+        lacre.revokeKey(KeyKind.Signing, 2);
     }
 }
