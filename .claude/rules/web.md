@@ -31,8 +31,10 @@ Full decisions in `docs/context/decisions.md` (6 and 7).
 
 ## CSP and dependencies
 
+- Hosted on Vercel as a static export. The CSP is an HTTP header in `vercel.json`.
 - No third-party scripts. `connect-src` limited to `'self'` and the Aevum RPC.
-- No `'unsafe-inline'` or `'unsafe-eval'`. If Next.js needs inline scripts in the static build, check its official documentation for a hash-based solution before deciding.
+- No `'unsafe-inline'` or `'unsafe-eval'`. Before writing the CSP, read the official Next.js docs on static export with a hash-based CSP.
+- The merchant screen generates the invoice salt with `crypto.getRandomValues` (32 bytes) and encrypts only to the payer's registered X-Wing key.
 - Every new dependency must be justified; versions pinned in the lockfile.
 
 ## Experience (challenge criteria)

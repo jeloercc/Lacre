@@ -25,22 +25,25 @@ Base: the official kit's `Checkout.sol` and its tooling. Full decisions in `docs
 - `createInvoice` can only be called by the account that owns a registered, non-revoked ML-DSA-65 key. It stores that key's version.
 - Per-invoice storage in 3 slots: (merchant + creation block + status + key version), (payer + amount) and ciphertext hash.
 - The ciphertext (padded to 1 KB blocks) and the signature go **only in the event**.
-- Invoice ids must not be guessable.
+- Invoice id = `keccak256(merchant, salt)`, with a random 32-byte salt from the merchant's client. Reject an id that already exists.
+- The payer is required (reject the zero address) and is covered by the signature. Each invoice has one recipient: the payer's registered X-Wing key.
 - No ML-DSA verifier in Solidity and **no `pq_` prefix** in any name.
 
 ## Payment (decision 3)
 
 - `payWithAuthorization` with tUSD8's `receiveWithAuthorization` only. **No `approve` + `pay` function.**
-- Reject if: the amount is not the stored amount, the payer is not the designated payer (when one is set), the invoice doesn't exist or is already paid, or `validBefore` is later than `block.timestamp + 1 hours`.
+- Reject if: `msg.sender != from` (the payer submits their own transaction; no relayer), the amount is not the stored amount, the payer is not the designated payer, the invoice doesn't exist or is already paid, or `validBefore` is later than `block.timestamp + 1 hours`.
 - Authorization nonce bound to the invoice (like the kit's `authorizationNonce`).
-- Funds go straight to the merchant in the same transaction. **The contract never holds a balance.**
+- Tokens pass through the contract (`receiveWithAuthorization` pays the caller) and go to the merchant in the same transaction, like the kit's `Checkout.sol`. **The contract's balance is zero after every call:** enforce it with an invariant test.
 - `InvoicePaid` event as the receipt.
 
 ## Agent mandate (decision 4)
 
-- The owner creates, changes or revokes the mandate of an agent address: per-invoice cap, daily cap, allowed merchants and expiry.
+- The mandate is keyed by the agent's address and set by its owner: per-invoice cap, daily cap, allowed merchants and expiry. The payer on an invoice the agent pays is the agent's own address.
 - If the payer has a mandate, the contract enforces it on every payment and rejects anything outside it.
 - Revocation takes effect immediately.
+- **A revoked or expired mandate keeps blocking every payment from that agent address.** Revoking must never turn the agent back into an ordinary payer. Test: after revocation, and after expiry, a payment from the agent address to an invoice addressed to it is rejected.
+- Daily cap = fixed UTC day, `block.timestamp / 1 days`. Document it in NatSpec and the README.
 - Outside Lacre, the agent's only real cap is its wallet balance: document it.
 
 ## Quality and security
