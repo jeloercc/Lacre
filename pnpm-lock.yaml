@@ -18,7 +18,7 @@ importers:
         specifier: workspace:*
         version: link:../packages/aevum
       '@lacre/crypto':
-        specifier: workspace:^
+        specifier: workspace:*
         version: link:../packages/lacre-crypto
       viem:
         specifier: 2.57.12
