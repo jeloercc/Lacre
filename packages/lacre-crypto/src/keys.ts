@@ -63,7 +63,9 @@ function deserializeExpected<A extends 'x-wing' | 'ml-dsa-65'>(serialized: strin
     return pqc.keys.deserialize(serialized, { algorithm, use: 'public' });
   } catch (error: unknown) {
     if (error instanceof PqcError) {
-      throw new LacreCryptoError('WRONG_KEY', `registry key is not a valid ${algorithm} public key (${error.code})`);
+      throw new LacreCryptoError('WRONG_KEY', `registry key is not a valid ${algorithm} public key (${error.code})`, {
+        cause: error,
+      });
     }
     throw error;
   }

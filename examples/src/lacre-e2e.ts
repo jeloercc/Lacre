@@ -16,7 +16,6 @@ import {
   createTestClient,
   createWalletClient,
   hexToBytes,
-  hexToString,
   http,
   parseAbi,
   parseSignature,
@@ -34,7 +33,10 @@ import {
   AEVUM_FORK_CHAIN_ID,
   aevumTestnet,
   erc20Abi,
+  LACRE_KEY_KIND,
   lacreAbi,
+  lacreRegistry,
+  readLacreKey,
   receiveWithAuthorizationTypes,
   TUSD8_ADDRESS,
   tusd8Domain,
@@ -45,7 +47,6 @@ import {
   generateSigningKeyPair,
   open,
   parseEncryptionPublicKey,
-  parseSigningPublicKey,
   randomSalt,
   seal,
   serializePublicKey,
@@ -55,7 +56,6 @@ import { connect, requiredAddress, requiredKey } from "./env";
 
 const AMOUNT = 10_000n; // 0.01 tUSD8 (6 decimals)
 const AUTHORIZATION_SECONDS = 600n; // well under the contract's 1-hour maximum
-const KEY_KIND = { encryption: 0, signing: 1 } as const;
 const STATUS_PAID = 2;
 const FORK_GAS_WEI = 10n ** 19n; // 10 tQDAY, fork only
 const FORK_TUSD8 = 1_000_000n; // 1 tUSD8, fork only
@@ -96,8 +96,8 @@ async function main(): Promise<void> {
 
   const merchantKeys = await generateSigningKeyPair();
   const customerKeys = await generateEncryptionKeyPair();
-  await publishKey(ctx, merchant, KEY_KIND.signing, serializePublicKey(merchantKeys.publicKey), "merchant ML-DSA-65 key");
-  await publishKey(ctx, customer, KEY_KIND.encryption, serializePublicKey(customerKeys.publicKey), "customer X-Wing key");
+  await publishKey(ctx, merchant, LACRE_KEY_KIND.signing, serializePublicKey(merchantKeys.publicKey), "merchant ML-DSA-65 key");
+  await publishKey(ctx, customer, LACRE_KEY_KIND.encryption, serializePublicKey(customerKeys.publicKey), "customer X-Wing key");
 
   const invoiceId = await createInvoice(ctx, merchant, customer.address, merchantKeys.secretKey);
   const plaintext = await readAndOpen(ctx, invoiceId, customerKeys.secretKey);
@@ -172,7 +172,8 @@ async function createInvoice(
   payer: Address,
   merchantSecret: SecretKey<"ml-dsa-65">,
 ): Promise<Hex> {
-  const payerKey = await registryKey(ctx, payer, KEY_KIND.encryption);
+  const payerKey = await readLacreKey(ctx.client, ctx.lacre, payer, LACRE_KEY_KIND.encryption);
+  if (payerKey.revoked) throw new Error("The payer's active encryption key is revoked.");
   const salt = randomSalt();
   const sealed = await seal({
     plaintext: new TextEncoder().encode(INVOICE_TEXT),
@@ -195,28 +196,7 @@ async function createInvoice(
 
 // ---------- reading back from the chain ----------
 
-/** A key version from storage, then its full key from the KeyPublished event at the stored block. */
-async function registryKey(
-  ctx: Context,
-  account: Address,
-  kind: number,
-  version?: number,
-): Promise<{ serialized: string; keyHash: Hex }> {
-  const read = { address: ctx.lacre, abi: lacreAbi } as const;
-  const [activeVersion] = await ctx.client.readContract({ ...read, functionName: "activeKey", args: [account, kind] });
-  const wanted = version ?? activeVersion;
-  const stored = await ctx.client.readContract({ ...read, functionName: "keyVersion", args: [account, kind, wanted] });
-  const [event] = await ctx.client.getContractEvents({
-    ...read,
-    eventName: "KeyPublished",
-    args: { account, kind, version: wanted },
-    fromBlock: stored.blockNumber,
-    toBlock: stored.blockNumber,
-  });
-  if (!event?.args.publicKey) throw new Error(`No KeyPublished event for ${account} version ${wanted}`);
-  return { serialized: hexToString(event.args.publicKey), keyHash: stored.keyHash };
-}
-
+/** Reads the invoice and its event, then lets `open` fetch and check the merchant key itself. */
 async function readAndOpen(ctx: Context, invoiceId: Hex, customerSecret: SecretKey<"x-wing">): Promise<string> {
   const read = { address: ctx.lacre, abi: lacreAbi } as const;
   const invoice = await ctx.client.readContract({ ...read, functionName: "invoiceOf", args: [invoiceId] });
@@ -228,19 +208,20 @@ async function readAndOpen(ctx: Context, invoiceId: Hex, customerSecret: SecretK
     toBlock: invoice.createdBlock,
   });
   if (!event?.args.ciphertext || !event.args.signature) throw new Error("InvoiceCreated event not found");
-  const merchantKey = await registryKey(ctx, invoice.merchant, KEY_KIND.signing, invoice.signingKeyVersion);
   const bytes = await open({
-    ciphertext: hexToBytes(event.args.ciphertext),
-    signature: hexToBytes(event.args.signature),
-    fields: {
-      chainId: BigInt(ctx.chain.id),
-      contract: ctx.lacre,
+    chainId: BigInt(ctx.chain.id),
+    contract: ctx.lacre,
+    invoice: {
       invoiceId,
+      merchant: invoice.merchant,
       payer: invoice.payer,
       amount: invoice.amount,
+      signingKeyVersion: invoice.signingKeyVersion,
       ciphertextHash: invoice.ciphertextHash,
     },
-    merchantSigningKey: parseSigningPublicKey(merchantKey.serialized, merchantKey.keyHash),
+    ciphertext: hexToBytes(event.args.ciphertext),
+    signature: hexToBytes(event.args.signature),
+    registry: lacreRegistry(ctx.client, ctx.lacre),
     payerSecretKey: customerSecret,
   });
   return new TextDecoder().decode(bytes);

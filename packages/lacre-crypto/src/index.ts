@@ -20,4 +20,16 @@ export {
 } from './keys.ts';
 export type { KeyPair, PublicKey, SecretKey } from '@pqc-sdk/core';
 export { seal, type SealedInvoice, type SealInput } from './seal.ts';
-export { open, type OpenInput } from './open.ts';
+export {
+  open,
+  type KeyRegistryReader,
+  type OnChainInvoice,
+  type OpenInput,
+  type RegistryKeyRecord,
+} from './open.ts';
+export {
+  CIPHERTEXT_OVERHEAD_BYTES,
+  MAX_CIPHERTEXT_BYTES,
+  MIN_CIPHERTEXT_BYTES,
+  SIGNATURE_BYTES,
+} from './limits.ts';

@@ -35,3 +35,11 @@ test('randomSalt returns a fresh 32-byte value usable as an invoice salt', () =>
   assert.notEqual(first, second);
   assert.match(invoiceId(VECTOR_MERCHANT, first), /^0x[0-9a-f]{64}$/);
 });
+
+// Twin of ONE_BLOCK_PATTERN_HASH in CrossCheckVectors.t.sol: a realistic 1-block ciphertext size.
+const ONE_BLOCK_PATTERN_HASH = '0x178a558c177cfd56ba670da712638cda2380ef1960c2e2a774e48d255875c0f0';
+
+test('keccak256 of a 2,174-byte ciphertext (byte i = i % 256) matches the value Solidity stores', () => {
+  const bytes = Uint8Array.from({ length: 2174 }, (_, i) => i % 256);
+  assert.equal(keccak256(bytes), ONE_BLOCK_PATTERN_HASH);
+});

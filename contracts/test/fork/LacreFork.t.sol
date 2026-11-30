@@ -38,7 +38,7 @@ contract LacreForkTest is Test {
 
     function _invoice(address to, string memory salt) internal returns (bytes32) {
         vm.prank(merchant);
-        return lacre.createInvoice(keccak256(bytes(salt)), to, AMOUNT, "ciphertext", "signature");
+        return lacre.createInvoice(keccak256(bytes(salt)), to, AMOUNT, new bytes(2174), new bytes(3309));
     }
 
     function _authorize(address from, uint256 key, bytes32 id)

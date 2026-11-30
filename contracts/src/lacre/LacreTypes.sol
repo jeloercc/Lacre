@@ -110,8 +110,8 @@ interface LacreTypes {
 
     error ZeroAddress();
     error ZeroAmount();
-    error EmptyCiphertext();
-    error EmptySignature();
+    error InvalidCiphertextLength(uint256 length, uint256 min, uint256 max);
+    error InvalidSignatureLength(uint256 length, uint256 expected);
     error InvoiceExists(bytes32 id);
     error UnknownInvoice(bytes32 id);
     error AlreadyPaid(bytes32 id);

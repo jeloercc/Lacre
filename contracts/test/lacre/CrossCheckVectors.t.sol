@@ -25,10 +25,21 @@ contract CrossCheckVectorsTest is LacreTestBase {
         assertEq(keccak256(_bytes0To255()), CIPHERTEXT_0_TO_255_HASH);
     }
 
+    /// keccak256 of 2,174 bytes (a 1-block ciphertext) where byte i = i % 256.
+    bytes32 constant ONE_BLOCK_PATTERN_HASH =
+        0x178a558c177cfd56ba670da712638cda2380ef1960c2e2a774e48d255875c0f0;
+
+    function _oneBlockPattern() internal pure returns (bytes memory out) {
+        out = new bytes(2174);
+        for (uint256 i = 0; i < out.length; i++) {
+            out[i] = bytes1(uint8(i % 256));
+        }
+    }
+
     function test_vector_contractStoresTheSameCiphertextHash() public {
         vm.prank(merchant);
-        bytes32 id = lacre.createInvoice(keccak256("vector"), payer, PRICE, _bytes0To255(), SIGNATURE);
-        assertEq(lacre.invoiceOf(id).ciphertextHash, CIPHERTEXT_0_TO_255_HASH);
+        bytes32 id = lacre.createInvoice(keccak256("vector"), payer, PRICE, _oneBlockPattern(), SIGNATURE);
+        assertEq(lacre.invoiceOf(id).ciphertextHash, ONE_BLOCK_PATTERN_HASH);
     }
 
     function test_vector_invoiceIdMatchesTypeScript() public view {

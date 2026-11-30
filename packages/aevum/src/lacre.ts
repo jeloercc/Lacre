@@ -29,7 +29,46 @@ export const lacreAbi = [
   },
   {
     "type": "function",
+    "name": "MAX_CIPHERTEXT_BYTES",
+    "inputs": [],
+    "outputs": [
+      {
+        "name": "",
+        "type": "uint256",
+        "internalType": "uint256"
+      }
+    ],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
     "name": "MAX_PUBLIC_KEY_BYTES",
+    "inputs": [],
+    "outputs": [
+      {
+        "name": "",
+        "type": "uint256",
+        "internalType": "uint256"
+      }
+    ],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
+    "name": "MIN_CIPHERTEXT_BYTES",
+    "inputs": [],
+    "outputs": [
+      {
+        "name": "",
+        "type": "uint256",
+        "internalType": "uint256"
+      }
+    ],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
+    "name": "SIGNATURE_BYTES",
     "inputs": [],
     "outputs": [
       {
@@ -863,18 +902,29 @@ export const lacreAbi = [
   },
   {
     "type": "error",
-    "name": "EmptyCiphertext",
-    "inputs": []
-  },
-  {
-    "type": "error",
     "name": "EmptyKey",
     "inputs": []
   },
   {
     "type": "error",
-    "name": "EmptySignature",
-    "inputs": []
+    "name": "InvalidCiphertextLength",
+    "inputs": [
+      {
+        "name": "length",
+        "type": "uint256",
+        "internalType": "uint256"
+      },
+      {
+        "name": "min",
+        "type": "uint256",
+        "internalType": "uint256"
+      },
+      {
+        "name": "max",
+        "type": "uint256",
+        "internalType": "uint256"
+      }
+    ]
   },
   {
     "type": "error",
@@ -885,6 +935,22 @@ export const lacreAbi = [
     "type": "error",
     "name": "InvalidOwner",
     "inputs": []
+  },
+  {
+    "type": "error",
+    "name": "InvalidSignatureLength",
+    "inputs": [
+      {
+        "name": "length",
+        "type": "uint256",
+        "internalType": "uint256"
+      },
+      {
+        "name": "expected",
+        "type": "uint256",
+        "internalType": "uint256"
+      }
+    ]
   },
   {
     "type": "error",

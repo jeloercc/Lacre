@@ -53,7 +53,11 @@ contract LacreHandler is Test {
         amount = uint96(bound(amount, 1, 1_000e6));
         vm.prank(merchant);
         bytes32 id = lacre.createInvoice(
-            keccak256(abi.encode(saltCounter++)), forAgent ? agent : payer, amount, "ciphertext", "signature"
+            keccak256(abi.encode(saltCounter++)),
+            forAgent ? agent : payer,
+            amount,
+            new bytes(2174),
+            new bytes(3309)
         );
         ids.push(id);
     }

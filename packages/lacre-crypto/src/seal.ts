@@ -1,7 +1,9 @@
 import { pqc, type PublicKey, type SecretKey } from '@pqc-sdk/core';
+import { LacreCryptoError } from './errors.ts';
 import { invoiceId, keccak256 } from './hash.ts';
 import type { Hex } from './hex.ts';
 import { assertKey } from './keys.ts';
+import { assertCiphertextLength, assertSignatureLength } from './limits.ts';
 import {
   encodeMessagePrefix,
   encodeSignedMessage,
@@ -50,15 +52,31 @@ export async function seal(input: SealInput): Promise<SealedInvoice> {
   assertKey(input.payerEncryptionKey, 'x-wing', 'public', 'payerEncryptionKey');
   assertKey(input.merchantSigningKey, 'ml-dsa-65', 'secret', 'merchantSigningKey');
 
-  const padded = pad(input.plaintext);
-  let ciphertext: Uint8Array;
+  const ciphertext = await encryptPadded(input.plaintext, input.payerEncryptionKey);
+  assertCiphertextLength(ciphertext);
+  const ciphertextHash = keccak256(ciphertext);
+  const message = encodeSignedMessage({ ...fields, ciphertextHash });
+  const signature = await signOrThrow(message, input.merchantSigningKey);
+  assertSignatureLength(signature);
+  return { invoiceId: id, ciphertext, ciphertextHash, signature };
+}
+
+/** The padded plaintext is zeroed whether encryption succeeds or fails. */
+async function encryptPadded(plaintext: Uint8Array, key: PublicKey<'x-wing'>): Promise<Uint8Array> {
+  const padded = pad(plaintext);
   try {
-    ciphertext = await pqc.encrypt(padded, input.payerEncryptionKey);
+    return await pqc.encrypt(padded, key);
+  } catch (error: unknown) {
+    throw new LacreCryptoError('ENCRYPTION_FAILED', 'invoice could not be encrypted to the payer key', { cause: error });
   } finally {
     padded.fill(0);
   }
-  const ciphertextHash = keccak256(ciphertext);
-  const message = encodeSignedMessage({ ...fields, ciphertextHash });
-  const signature = await pqc.sign(message, input.merchantSigningKey, { context: signatureContext() });
-  return { invoiceId: id, ciphertext, ciphertextHash, signature };
+}
+
+async function signOrThrow(message: Uint8Array, key: SecretKey<'ml-dsa-65'>): Promise<Uint8Array> {
+  try {
+    return await pqc.sign(message, key, { context: signatureContext() });
+  } catch (error: unknown) {
+    throw new LacreCryptoError('SIGNING_FAILED', 'invoice could not be signed with the merchant key', { cause: error });
+  }
 }

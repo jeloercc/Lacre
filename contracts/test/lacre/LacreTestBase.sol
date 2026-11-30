@@ -32,10 +32,23 @@ abstract contract LacreTestBase is Test {
     bytes internal constant MERCHANT_SIGNING_KEY = "merchant ml-dsa-65 public key v1";
     bytes internal constant PAYER_ENCRYPTION_KEY = "payer x-wing public key v1";
     bytes internal constant AGENT_ENCRYPTION_KEY = "agent x-wing public key v1";
-    bytes internal constant CIPHERTEXT = "x-wing ciphertext padded to 1 KB blocks";
-    bytes internal constant SIGNATURE = "ml-dsa-65 signature over chain, contract, id, payer, amount, hash";
+    /// Realistic sizes (decision 1): a 1-block X-Wing ciphertext and an ML-DSA-65 signature.
+    uint256 internal constant ONE_BLOCK_CIPHERTEXT_BYTES = 2174;
+    uint256 internal constant SIGNATURE_BYTES = 3309;
+    bytes internal CIPHERTEXT;
+    bytes internal SIGNATURE;
+
+    /// @dev `length` bytes with a recognizable pattern, so different fixtures never hash the same.
+    function _filled(uint256 length, uint8 seed) internal pure returns (bytes memory out) {
+        out = new bytes(length);
+        for (uint256 i = 0; i < length; i++) {
+            out[i] = bytes1(uint8(i) ^ seed);
+        }
+    }
 
     function setUp() public virtual {
+        CIPHERTEXT = _filled(ONE_BLOCK_CIPHERTEXT_BYTES, 0xc1);
+        SIGNATURE = _filled(SIGNATURE_BYTES, 0x51);
         (payer, payerKey) = makeAddrAndKey("payer");
         (agent, agentKey) = makeAddrAndKey("agent");
         token = new MockUSD8();

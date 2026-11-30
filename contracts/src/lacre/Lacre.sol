@@ -24,6 +24,13 @@ contract Lacre is LacreKeyRegistry, LacreMandates, ReentrancyGuard {
     /// @notice The longest an EIP-3009 authorization may stay valid.
     uint256 public constant MAX_AUTHORIZATION_WINDOW = 1 hours;
 
+    /// @notice Size limits (decision 1), the same values as lacre-crypto, measured with @pqc-sdk/core 0.12.0.
+    ///         ML-DSA-65 signatures are always 3,309 bytes. X-Wing adds 1,150 bytes to the padded
+    ///         plaintext: 1 block = 2,174 bytes, 16 blocks (lacre-crypto's maximum) = 17,534 bytes.
+    uint256 public constant SIGNATURE_BYTES = 3309;
+    uint256 public constant MIN_CIPHERTEXT_BYTES = 2174;
+    uint256 public constant MAX_CIPHERTEXT_BYTES = 17534;
+
     IERC20 public immutable token;
 
     mapping(bytes32 id => Invoice) private _invoices;
@@ -55,8 +62,12 @@ contract Lacre is LacreKeyRegistry, LacreMandates, ReentrancyGuard {
     ) external returns (bytes32 id) {
         if (payer == address(0)) revert ZeroAddress();
         if (amount == 0) revert ZeroAmount();
-        if (ciphertext.length == 0) revert EmptyCiphertext();
-        if (signature.length == 0) revert EmptySignature();
+        if (ciphertext.length < MIN_CIPHERTEXT_BYTES || ciphertext.length > MAX_CIPHERTEXT_BYTES) {
+            revert InvalidCiphertextLength(ciphertext.length, MIN_CIPHERTEXT_BYTES, MAX_CIPHERTEXT_BYTES);
+        }
+        if (signature.length != SIGNATURE_BYTES) {
+            revert InvalidSignatureLength(signature.length, SIGNATURE_BYTES);
+        }
         uint24 signingKeyVersion = _requireActiveKey(msg.sender, KeyKind.Signing);
         uint24 payerKeyVersion = _requireActiveKey(payer, KeyKind.Encryption);
 

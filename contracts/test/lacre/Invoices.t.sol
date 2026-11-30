@@ -107,16 +107,57 @@ contract InvoicesTest is LacreTestBase {
         lacre.createInvoice(SALT, payer, PRICE, CIPHERTEXT, SIGNATURE);
     }
 
-    function test_createInvoice_revertsOnEmptyCiphertext() public {
+    // ---------- size limits (decision 1) ----------
+
+    function test_sizeLimits_matchTheMeasuredValuesSharedWithLacreCrypto() public view {
+        assertEq(lacre.SIGNATURE_BYTES(), 3309);
+        assertEq(lacre.MIN_CIPHERTEXT_BYTES(), 2174);
+        assertEq(lacre.MAX_CIPHERTEXT_BYTES(), 17534);
+    }
+
+    function _expectCiphertextRejected(uint256 length) internal {
         vm.prank(merchant);
-        vm.expectRevert(LacreTypes.EmptyCiphertext.selector);
-        lacre.createInvoice(SALT, payer, PRICE, "", SIGNATURE);
+        vm.expectRevert(
+            abi.encodeWithSelector(LacreTypes.InvalidCiphertextLength.selector, length, 2174, 17534)
+        );
+        lacre.createInvoice(SALT, payer, PRICE, new bytes(length), SIGNATURE);
+    }
+
+    function _expectSignatureRejected(uint256 length) internal {
+        vm.prank(merchant);
+        vm.expectRevert(abi.encodeWithSelector(LacreTypes.InvalidSignatureLength.selector, length, 3309));
+        lacre.createInvoice(SALT, payer, PRICE, CIPHERTEXT, new bytes(length));
+    }
+
+    function test_createInvoice_revertsOnEmptyCiphertext() public {
+        _expectCiphertextRejected(0);
+    }
+
+    function test_createInvoice_revertsOnTruncatedCiphertext() public {
+        _expectCiphertextRejected(2173);
+    }
+
+    function test_createInvoice_revertsOnOversizedCiphertext() public {
+        _expectCiphertextRejected(17535);
+    }
+
+    function test_createInvoice_acceptsTheSmallestAndLargestCiphertext() public {
+        vm.startPrank(merchant);
+        lacre.createInvoice(keccak256("min"), payer, PRICE, new bytes(2174), SIGNATURE);
+        lacre.createInvoice(keccak256("max"), payer, PRICE, new bytes(17534), SIGNATURE);
+        vm.stopPrank();
     }
 
     function test_createInvoice_revertsOnEmptySignature() public {
-        vm.prank(merchant);
-        vm.expectRevert(LacreTypes.EmptySignature.selector);
-        lacre.createInvoice(SALT, payer, PRICE, CIPHERTEXT, "");
+        _expectSignatureRejected(0);
+    }
+
+    function test_createInvoice_revertsOnTruncatedSignature() public {
+        _expectSignatureRejected(3308);
+    }
+
+    function test_createInvoice_revertsOnOversizedSignature() public {
+        _expectSignatureRejected(3310);
     }
 
     function test_createInvoice_revertsWhenActiveSigningVersionRevokedAfterRotation() public {
