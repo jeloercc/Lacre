@@ -6,7 +6,28 @@ Lacre is based on [Aevum Starter Kit](https://github.com/qday-io/aevum-starter-k
 starting from commit `e87bcff10fbaffcc920df658b2fdf79b4586b277`. The kit's [LICENSE](LICENSE) is kept unchanged,
 and its git history is kept in this repository; Lacre's own work is in the commits after that one.
 
-The tables below are the kit's dependencies. They will be updated as Lacre adds or removes dependencies.
+The kit's dependencies are listed under "The kit" below; the ones Lacre adds are listed in the next section.
+
+## Dependencies added by Lacre
+
+Installed from npm and pinned in `pnpm-lock.yaml`. None of their code is copied into this repository.
+Versions and licenses were read from each package's own `package.json`.
+
+| Package | Version | License | Kind | Used in | Source |
+|---|---|---|---|---|---|
+| @pqc-sdk/core | 0.12.0 | MIT | direct | packages/lacre-crypto | https://github.com/jeloercc/pqc-sdk |
+| @noble/hashes | 2.4.0 | MIT | direct | packages/lacre-crypto | https://github.com/paulmillr/noble-hashes |
+| @noble/post-quantum | 0.7.1 | MIT | via @pqc-sdk/core | packages/lacre-crypto | https://github.com/paulmillr/noble-post-quantum |
+| @noble/curves | 2.4.0 | MIT | via @pqc-sdk/core | packages/lacre-crypto | https://github.com/paulmillr/noble-curves |
+| @noble/ciphers | 2.4.0 | MIT | via @pqc-sdk/core | packages/lacre-crypto | https://github.com/paulmillr/noble-ciphers |
+| @types/node | 22.10.0 | MIT | direct (dev) | packages/lacre-crypto | https://github.com/DefinitelyTyped/DefinitelyTyped |
+| undici-types | 6.20.0 | MIT | via @types/node (dev) | packages/lacre-crypto | https://github.com/nodejs/undici |
+
+`@pqc-sdk/core` is the author's own SDK, published before the challenge and used here as a dependency.
+It has no external audit and is not FIPS 140-3 validated.
+
+Lacre also uses `viem`, `tsx` and `typescript` at the kit's versions (listed below). `@rainbow-me/rainbowkit`
+is still in the kit's `web` app and will be removed when the Lacre web app replaces it.
 
 ## The kit
 
