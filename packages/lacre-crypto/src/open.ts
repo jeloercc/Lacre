@@ -1,4 +1,4 @@
-import { pqc, PqcError, type PublicKey, type SecretKey } from '@pqc-sdk/core';
+import { pqc, type PublicKey, type SecretKey } from '@pqc-sdk/core';
 import { LacreCryptoError } from './errors.ts';
 import { keccak256 } from './hash.ts';
 import { assertKey, parseSigningPublicKey } from './keys.ts';
@@ -75,8 +75,7 @@ export async function open(input: OpenInput): Promise<Uint8Array> {
   assertKey(input.payerSecretKey, 'x-wing', 'secret', 'payerSecretKey');
 
   const merchantKey = await registrySigningKey(input.registry, invoice.merchant, invoice.signingKeyVersion);
-  const valid = await pqc.verify(message, input.signature, merchantKey, { context: signatureContext() });
-  if (!valid) throw new LacreCryptoError('INVALID_SIGNATURE', 'merchant signature is not valid for this invoice');
+  await verifyOrThrow(message, input.signature, merchantKey);
 
   const padded = await decryptOrThrow(input.ciphertext, input.payerSecretKey);
   try {
@@ -94,12 +93,41 @@ async function registrySigningKey(
   if (!Number.isInteger(version) || version < 1) {
     throw new LacreCryptoError('INVALID_KEY_VERSION', 'signingKeyVersion must be a positive integer');
   }
-  const record = await registry.signingKey(merchant, version);
+  const record: unknown = await registry.signingKey(merchant, version);
+  assertRegistryRecord(record);
   if (record.account.toLowerCase() !== merchant.toLowerCase() || record.version !== version) {
     throw new LacreCryptoError('REGISTRY_KEY_MISMATCH', 'registry returned a key for another account or version');
   }
-  if (record.revoked) throw new LacreCryptoError('KEY_REVOKED', 'the merchant revoked the key that signed this invoice');
+  // Strict: only the boolean `false` means "not revoked". assertRegistryRecord already rejected non-booleans.
+  if (record.revoked !== false) throw new LacreCryptoError('KEY_REVOKED', 'the merchant revoked the key that signed this invoice');
   return parseSigningPublicKey(record.serialized, record.keyHash);
+}
+
+/** The reader is outside this package: any record that isn't exactly the expected shape rejects the key. */
+function assertRegistryRecord(record: unknown): asserts record is RegistryKeyRecord {
+  const r = record as Partial<Record<keyof RegistryKeyRecord, unknown>> | null;
+  const valid =
+    typeof record === 'object' &&
+    r !== null &&
+    typeof r.account === 'string' &&
+    typeof r.version === 'number' &&
+    typeof r.serialized === 'string' &&
+    typeof r.keyHash === 'string' &&
+    typeof r.revoked === 'boolean';
+  if (!valid) {
+    throw new LacreCryptoError('INVALID_REGISTRY_RECORD', 'registry returned a malformed key record; the key is rejected');
+  }
+}
+
+/** Fails closed: an SDK error, or any result other than exactly `true`, is an invalid signature. */
+async function verifyOrThrow(message: Uint8Array, signature: Uint8Array, key: PublicKey<'ml-dsa-65'>): Promise<void> {
+  let valid: unknown;
+  try {
+    valid = await pqc.verify(message, signature, key, { context: signatureContext() });
+  } catch (error: unknown) {
+    throw new LacreCryptoError('INVALID_SIGNATURE', 'merchant signature could not be verified', { cause: error });
+  }
+  if (valid !== true) throw new LacreCryptoError('INVALID_SIGNATURE', 'merchant signature is not valid for this invoice');
 }
 
 async function decryptOrThrow(ciphertext: Uint8Array, secretKey: SecretKey<'x-wing'>): Promise<Uint8Array> {

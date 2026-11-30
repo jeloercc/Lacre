@@ -16,6 +16,7 @@ export type LacreCryptoErrorCode =
   | 'DECRYPTION_FAILED'
   | 'WRONG_KEY'
   | 'REGISTRY_KEY_MISMATCH'
+  | 'INVALID_REGISTRY_RECORD'
   | 'KEY_REVOKED';
 
 /**

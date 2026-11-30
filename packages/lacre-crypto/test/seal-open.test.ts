@@ -1,7 +1,15 @@
 import { before, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { pqc } from '@pqc-sdk/core';
-import { encodeSignedMessage, open, seal, signatureContext, type SecretKey } from '../src/index.ts';
+import {
+  encodeSignedMessage,
+  LacreCryptoError,
+  open,
+  seal,
+  signatureContext,
+  type RegistryKeyRecord,
+  type SecretKey,
+} from '../src/index.ts';
 import {
   AMOUNT,
   CHAIN_ID,
@@ -165,4 +173,53 @@ test('a signature made with a different context, or none, is rejected', async ()
 test('open rejects keys of the wrong algorithm or use before decrypting', async () => {
   await rejectsWith('WRONG_KEY', open(openInput(f, { payerSecretKey: f.payerKeys.publicKey as never })));
   await rejectsWith('WRONG_KEY', open(openInput(f, { payerSecretKey: f.merchantKeys.secretKey as never })));
+});
+
+// ---------- SDK failures and malformed registry records fail closed ----------
+
+test('an SDK error while verifying becomes INVALID_SIGNATURE with the original as cause, and nothing is decrypted', async (t) => {
+  const sdkError = new Error('sdk verify exploded');
+  t.mock.method(pqc, 'verify', async () => {
+    throw sdkError;
+  });
+  const tracked = trackedSecretKey(f.payerKeys.secretKey);
+  await assert.rejects(open(openInput(f, { payerSecretKey: tracked.key })), (error: unknown) => {
+    assert.ok(error instanceof LacreCryptoError);
+    assert.equal(error.code, 'INVALID_SIGNATURE');
+    assert.equal(error.cause, sdkError);
+    return true;
+  });
+  assert.equal(tracked.reads(), 0);
+});
+
+test('a verify result that is not exactly true is rejected', async (t) => {
+  for (const result of [undefined, 1, 'true', {}]) {
+    t.mock.method(pqc, 'verify', async () => result);
+    await rejectsWith('INVALID_SIGNATURE', open(openInput(f)));
+    t.mock.restoreAll();
+  }
+});
+
+test('the revoked flag is accepted only as a strict boolean: anything else rejects the key', async () => {
+  for (const revoked of [undefined, null, 0, 'false', '', {}]) {
+    const record = { ...signingRecord(MERCHANT, 1, f.merchantKeys), revoked } as unknown as RegistryKeyRecord;
+    await rejectsWith('INVALID_REGISTRY_RECORD', open(openInput(f, { registry: registryOf([record]) })));
+  }
+});
+
+test('a malformed registry record rejects the key', async () => {
+  const good = signingRecord(MERCHANT, 1, f.merchantKeys);
+  const malformed: unknown[] = [
+    null,
+    'not a record',
+    { ...good, serialized: undefined },
+    { ...good, serialized: 42 },
+    { ...good, keyHash: undefined },
+    { ...good, account: undefined },
+    { ...good, version: '1' },
+  ];
+  for (const record of malformed) {
+    const registry = { signingKey: async () => record as RegistryKeyRecord };
+    await rejectsWith('INVALID_REGISTRY_RECORD', open(openInput(f, { registry })));
+  }
 });
