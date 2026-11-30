@@ -16,11 +16,11 @@ Made with the user on 2026-11-26. Guiding rule: **maximum security first, then o
 - **Size limits (same values in `Lacre.sol` and `lacre-crypto`, measured 2026-11-29 with `@pqc-sdk/core` 0.12.0):**
   - Signature: exactly **3,309 bytes** (ML-DSA-65; 5 of 5 signatures measured at that length).
   - Ciphertext: **2,174 to 17,534 bytes**. The X-Wing envelope adds a constant 1,150 bytes to the padded plaintext (measured for 1, 2, 5 and 16 blocks), so 1 block = 2,174 and 16 blocks (the `lacre-crypto` maximum, 16,380 bytes of plaintext) = 17,534. `lacre-crypto` also requires the exact shape 1,150 + 1,024 × blocks.
-  - The contract rejects anything else before hashing; `open` rejects it before hashing, verifying or decrypting. A different SDK envelope would change these numbers: re-measure before upgrading `@pqc-sdk/core`.
+  - The contract checks only the range (signature exactly 3,309; ciphertext 2,174 to 17,534) before hashing, not the 1,150 + 1,024 × blocks shape: a merchant can publish a ciphertext no client can open, and clients reject it. `open` checks the range and the shape before hashing, verifying or decrypting. A different SDK envelope would change these numbers: re-measure before upgrading `@pqc-sdk/core`.
   - Worst case on-chain, estimated: a 16-block invoice is about 21 KB of calldata, roughly 600,000 gas (about 2% of a block). Not measured yet.
 - **`open` takes the on-chain invoice record** (merchant, payer, amount, signing key version, ciphertext hash) and a registry reader, and looks up the merchant's key for that exact version itself. It rejects a key record for another account or version, a revoked version, or a key that doesn't match the registry hash. The caller can't hand it a key.
 - The stored block number lets clients read the event with a single query, because Aevum limits `eth_getLogs` to 1,000 blocks.
-- **Status:** Open → Paid, or Open → Cancelled. Only the invoice's merchant can cancel, only while it is open (`cancelInvoice`, `InvoiceCancelled` event). A cancelled invoice can never be paid. Tests: a non-merchant can't cancel, a paid invoice can't be cancelled, a cancelled invoice can't be paid, and cancelling twice is rejected.
+- **Status:** Open → Paid, or Open → Cancelled. Only the invoice's merchant can cancel, only while it is open (`cancelInvoice`, `InvoiceCancelled` event). A cancelled invoice can never be paid, and its id stays taken, so the salt can't be reused. Tests: a non-merchant can't cancel, a paid invoice can't be cancelled, a cancelled invoice can't be paid, and cancelling twice is rejected.
 
 **Rejected:** storing the invoice off-chain with only its hash on-chain. It depends on a server or IPFS, adds a part that can fail and moves evidence off Aevum.
 **Accepted risk:** if a customer's key leaks, their past invoices stay readable forever. Mitigated by key rotation (decision 2).
@@ -35,6 +35,8 @@ Made with the user on 2026-11-26. Guiding rule: **maximum security first, then o
 - **Rotation** publishes a new version, which becomes the active one. Older versions stay valid for the invoices they signed; rotation alone revokes nothing.
 - **Revocation is per version:** the key owner can revoke any of their versions, including older ones, in case a leak is found after rotating. Only the owner can revoke.
 - New invoices can only be created with the currently active, non-revoked signing version, and addressed to a payer whose active encryption version is not revoked.
+- The payer's encryption key version is only in the `InvoiceCreated` event (`payerKeyVersion`); it is neither stored nor signed. Revoking or rotating the payer's key after an invoice is created does not block its payment.
+- A published key is at most `MAX_PUBLIC_KEY_BYTES = 4096` bytes (the UTF-8 bytes of `pqc.keys.serialize`), so a mistake can't emit an unbounded event.
 
 **Rejected:**
 - A link or QR code shared by the customer: someone could swap the key in transit and the merchant would encrypt for the attacker.
@@ -48,7 +50,7 @@ Made with the user on 2026-11-26. Guiding rule: **maximum security first, then o
 - No relayer: no server and no hot key paying gas.
 - **The payer is required on every invoice** and is covered by the signature.
 - `payWithAuthorization` requires `msg.sender == from`: the payer submits their own transaction.
-- The contract rejects the payment if the amount is not the stored amount, if the payer is not the designated payer, or if the authorization is valid for more than 1 hour.
+- The contract rejects the payment if the amount is not the stored amount, if the payer is not the designated payer, or if the authorization's `validBefore` is later than 1 hour after the payment block. `validAfter` is not capped by Lacre (the token checks it), so the usable window is never longer than 1 hour from the payment call.
 - The authorization nonce is bound to the invoice, like `authorizationNonce` in the kit's `Checkout.sol`.
 - `receiveWithAuthorization` requires the token recipient to be the caller, so the tokens pass through the contract and go to the merchant in the same transaction, like the kit's `Checkout.sol`. **The contract's balance is zero after every call**, enforced by an invariant test.
 
@@ -64,8 +66,10 @@ Made with the user on 2026-11-26. Guiding rule: **maximum security first, then o
 - **Once an address has accepted an owner, it is an agent for good:** every Lacre payment from it needs an active mandate. **The binding is permanent (confirmed by the user on 2026-11-28):** an agent can accept an owner only once, so a stolen agent key can't bind itself to a new owner with a larger mandate. A different owner needs a new agent address. Test: a second `acceptOwner` reverts.
 - **A revoked or expired mandate keeps blocking** every payment from that agent address. Revoking never turns the agent back into an ordinary payer.
 - **Revocation is permanent** for that address: the owner sets up a new agent at a new address. Tests: a revoked agent can't pay, and its owner can't set a new mandate for it.
+- An owner can revoke an agent that has accepted them but has no mandate yet; that revocation is just as permanent.
 - **Expiry is different:** an expired mandate blocks payments while expired, but the same owner can renew it. Tests: an expired agent can't pay; after the owner renews, it can pay again.
-- **Daily cap = fixed UTC day** (`block.timestamp / 1 days`). Spending resets at 00:00 UTC, not 24 hours after the first payment.
+- **Daily cap = fixed UTC day** (`block.timestamp / 1 days`). Spending resets at 00:00 UTC, not 24 hours after the first payment. Consequence: an agent can spend up to twice the daily cap within minutes across 00:00 UTC (accepted; say so in the README).
+- Changing or renewing a mandate keeps what was already spent today: lowering the daily cap below today's spending blocks further payments until 00:00 UTC.
 - **Audit:** owners follow their agent through on-chain events (payments, mandate changes) and the mandate's current state.
 - **The agent's own wallet** holding only what it may spend. Outside Lacre, that balance is the real cap.
 - **The model never sees decrypted text.** It only receives validated fields: merchant, amount and due date.

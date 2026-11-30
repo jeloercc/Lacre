@@ -33,7 +33,7 @@ Area rules load automatically when you touch those files: `.claude/rules/contrac
 | --- | --- | --- |
 | 1 | Where the encrypted invoice lives | In a contract event. Padded to 1 KB blocks, no compression, one recipient (the payer's X-Wing key). Id = `keccak256(merchant, salt)`. The contract stores 3 slots per invoice, including the block number. |
 | 2 | Customer's encryption key | Key registry in our own contract, with versions, rotation and revocation. It also holds the merchant's ML-DSA-65 key. |
-| 3 | Payment | EIP-3009 only (`receiveWithAuthorization`), submitted by the payer (`msg.sender == from`). No `approve` path and no relayer. Payer required; amount and payer fixed by the contract; authorization valid for 1 hour or less. Tokens pass through the contract to the merchant in the same transaction; zero balance after every call. |
+| 3 | Payment | EIP-3009 only (`receiveWithAuthorization`), submitted by the payer (`msg.sender == from`). No `approve` path and no relayer. Payer required; amount and payer fixed by the contract; authorization `validBefore` at most 1 hour after the payment block. Tokens pass through the contract to the merchant in the same transaction; zero balance after every call. |
 | 4 | Agent | Our own MCP server. Mandate keyed by the agent's address, set by its owner, enforced in the contract (per-invoice cap, daily cap per UTC day, allowed merchants, expiry, revocation). A revoked or expired mandate keeps blocking the agent. It pays only invoices addressed to itself, from its own wallet with limited funds. One tool decides in code; the model never sees decrypted text. |
 | 5 | Signature verification | Off-chain, with `@pqc-sdk/core`. The contract requires the invoice creator to own the registered key and stores the key version. No `pq_` prefix. |
 | 6 | Customer and merchant secret keys | Passkey with PRF as the main path; password with Argon2id and AES-256-GCM as fallback. Mandatory encrypted backup, auto-lock, strict CSP. |
@@ -45,12 +45,12 @@ This repo is a clone of the official kit (https://github.com/qday-io/aevum-start
 
 ```
 contracts/               Foundry (from the official kit, adapted)
-packages/aevum/          from the kit: chain config, ABIs, EIP-3009, getLogsChunked
+packages/aevum/          from the kit: chain config, ABIs, EIP-3009, getLogsChunked; plus Lacre's generated ABI (lacre.ts) and registry reader (lacre-registry.ts)
 packages/lacre-crypto/   seal/open on top of @pqc-sdk/core (new)
 web/                     static Next.js app (from the kit, adapted)
 agent/                   lacre-mcp MCP server (new)
 examples/                from the kit: scripts, including the end-to-end script
-tools/                   from the kit: check-shanghai.mjs
+tools/                   from the kit: check-shanghai.mjs; plus export-lacre-abi.mjs (new)
 docs/context/            reference context (this project)
 LICENSE, NOTICE.md       kit's MIT license kept; attribution and third-party licenses
 ```
@@ -75,7 +75,8 @@ Steps 1 and 2 are done by the user. You work on steps 3 to 8, except items marke
 
 - Run every check: `/verify`
 - From the kit: `make build`, `make test`, `make test-fork`, `make check`, `make fork`, `make deploy-fork`, `make deal TO=<address>`.
-- Real deployment (user only): `make deploy-aevum ACCOUNT=aevum-deployer`.
+- Lacre: `make abi`, `make deploy-lacre-fork`, `make e2e-fork LACRE=<address>`.
+- Real Lacre deployment (user only): `make deploy-lacre-aevum ACCOUNT=aevum-deployer`. (`make deploy-aevum` deploys the kit's `Checkout`, not Lacre.)
 
 ## Still to measure (do not assume the result)
 
