@@ -76,7 +76,8 @@ Steps 1 and 2 are done by the user. You work on steps 3 to 8, except items marke
 - Run every check: `/verify`
 - From the kit: `make build`, `make test`, `make test-fork`, `make check`, `make fork`, `make deploy-fork`, `make deal TO=<address>`.
 - Lacre: `make abi`, `make deploy-lacre-fork`, `make e2e-fork LACRE=<address>`.
-- Real Lacre deployment (user only): `make deploy-lacre-aevum ACCOUNT=aevum-deployer`. (`make deploy-aevum` deploys the kit's `Checkout`, not Lacre.)
+- Real Lacre deployment (user only): `make deploy-lacre-aevum ACCOUNT=aevum-deployer`.
+- End-to-end on Aevum (user only, in their own terminal): `make e2e-aevum LACRE=<address> MERCHANT_ADDRESS=<0x> CUSTOMER_ADDRESS=<0x>`. Every signature goes through `cast --account` (`aevum-deployer`, `lacre-customer`); the post-quantum keys the run publishes are revoked at the end. (`make deploy-aevum` deploys the kit's `Checkout`, not Lacre.)
 
 ## Still to measure (do not assume the result)
 

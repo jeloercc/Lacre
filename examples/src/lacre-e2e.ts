@@ -3,32 +3,27 @@
  *   1. merchant and customer publish their post-quantum keys to the registry;
  *   2. the merchant seals (pads, encrypts, signs) an invoice and publishes it;
  *   3. the customer reads it back from the event, verifies the signature and decrypts it;
- *   4. the customer signs an EIP-3009 ReceiveWithAuthorization and submits the payment themselves.
+ *   4. the customer signs an EIP-3009 ReceiveWithAuthorization and submits the payment themselves;
+ *   5. the post-quantum keys this run published are revoked, because their secrets live only in memory.
  *
- *   make e2e-fork LACRE=0x...      # local fork: throwaway wallets, funded here, never printed
- *   # Aevum testnet (user only): RPC_URL=https://rpc-test.qday.info LACRE_ADDRESS=0x... \
- *   #   MERCHANT_KEY=... CUSTOMER_KEY=... pnpm example lacre-e2e
+ *   make e2e-fork LACRE=0x...    # throwaway keystores, created and deleted by the Makefile
+ *   make e2e-aevum LACRE=0x... MERCHANT_ADDRESS=0x... CUSTOMER_ADDRESS=0x...   # user only
  *
- * Amount: 0.01 tUSD8. Secrets are read from the environment (or generated in memory on the fork)
- * and are never printed.
+ * Every EVM signature and transaction goes through Foundry's `cast` with a keystore (see ./cast.ts):
+ * private keys never enter this process or its environment. On Aevum, cast asks for each keystore's
+ * password on the terminal. Amount: 0.01 tUSD8.
  */
 import {
-  createTestClient,
-  createWalletClient,
+  encodeFunctionData,
   hexToBytes,
-  http,
-  parseAbi,
-  parseSignature,
+  recoverTypedDataAddress,
   stringToHex,
   toHex,
-  walletActions,
   type Address,
   type Chain,
   type Hex,
-  type LocalAccount,
   type PublicClient,
 } from "viem";
-import { generatePrivateKey, privateKeyToAccount } from "viem/accounts";
 import {
   AEVUM_FORK_CHAIN_ID,
   aevumTestnet,
@@ -41,6 +36,7 @@ import {
   TUSD8_ADDRESS,
   tusd8Domain,
   txUrl,
+  type LacreKeyKind,
 } from "@aevum-kit/aevum";
 import {
   generateEncryptionKeyPair,
@@ -52,24 +48,35 @@ import {
   serializePublicKey,
   type SecretKey,
 } from "@lacre/crypto";
-import { connect, requiredAddress, requiredKey } from "./env";
+import { accountSigner, castSend, castSignTypedData, keystoreFileSigner, type CastSigner } from "./cast";
+import { connect, required, requiredAddress } from "./env";
 
 const AMOUNT = 10_000n; // 0.01 tUSD8 (6 decimals)
 const AUTHORIZATION_SECONDS = 600n; // well under the contract's 1-hour maximum
 const STATUS_PAID = 2;
-const FORK_GAS_WEI = 10n ** 19n; // 10 tQDAY, fork only
-const FORK_TUSD8 = 1_000_000n; // 1 tUSD8, fork only
-// tUSD8's master minter (from the kit's Makefile). Only used on the fork, where anvil impersonates it.
-const TUSD8_MASTER_MINTER: Address = "0x4d4b7031D35B74215bebe33F6AF6e682Ea99d0b1";
 const INVOICE_TEXT = JSON.stringify({
   items: [{ description: "Lacre end-to-end test", quantity: 1, unitPrice: "0.01 tUSD8" }],
   due: "2026-12-31",
 });
+const EIP712_DOMAIN_TYPE = [
+  { name: "name", type: "string" },
+  { name: "version", type: "string" },
+  { name: "chainId", type: "uint256" },
+  { name: "verifyingContract", type: "address" },
+] as const;
 
 interface Step {
   readonly label: string;
   readonly hash: Hex;
   readonly gasUsed: bigint;
+}
+
+/** A post-quantum key version this run published; revoked at the end of the run. */
+interface PublishedKey {
+  readonly owner: CastSigner;
+  readonly kind: LacreKeyKind;
+  readonly version: number;
+  readonly label: string;
 }
 
 interface Context {
@@ -85,19 +92,31 @@ async function main(): Promise<void> {
   if (chain.id !== aevumTestnet.id && chain.id !== AEVUM_FORK_CHAIN_ID) {
     throw new Error(`Chain ${chain.id} is neither Aevum testnet (44005) nor make fork (440050).`);
   }
-  const lacre = requiredAddress("LACRE_ADDRESS");
-  const ctx: Context = { client: client as PublicClient, chain, rpcUrl, lacre, steps: [] };
-  const onFork = chain.id === AEVUM_FORK_CHAIN_ID;
-  const merchant = privateKeyToAccount(onFork ? generatePrivateKey() : requiredKey("MERCHANT_KEY"));
-  const customer = privateKeyToAccount(onFork ? generatePrivateKey() : requiredKey("CUSTOMER_KEY"));
-  console.log(`${chain.name} (chain ${chain.id}), Lacre at ${lacre}`);
+  const ctx: Context = { client: client as PublicClient, chain, rpcUrl, lacre: requiredAddress("LACRE_ADDRESS"), steps: [] };
+  const merchant = loadSigner("MERCHANT", "merchant", chain.id);
+  const customer = loadSigner("CUSTOMER", "customer", chain.id);
+  console.log(`${chain.name} (chain ${chain.id}), Lacre at ${ctx.lacre}`);
   console.log(`merchant ${merchant.address}\ncustomer ${customer.address}`);
-  if (onFork) await fundOnFork(ctx, [merchant.address, customer.address]);
 
+  const published: PublishedKey[] = [];
+  let failed = false;
+  try {
+    await runFlow(ctx, merchant, customer, published);
+  } catch (error: unknown) {
+    failed = true;
+    console.error(`✗ ${error instanceof Error ? error.message : String(error)}`);
+  } finally {
+    const revokeFailed = await revokePublished(ctx, published);
+    await printSummary(ctx);
+    if (failed || revokeFailed) process.exit(1);
+  }
+}
+
+async function runFlow(ctx: Context, merchant: CastSigner, customer: CastSigner, published: PublishedKey[]): Promise<void> {
   const merchantKeys = await generateSigningKeyPair();
   const customerKeys = await generateEncryptionKeyPair();
-  await publishKey(ctx, merchant, LACRE_KEY_KIND.signing, serializePublicKey(merchantKeys.publicKey), "merchant ML-DSA-65 key");
-  await publishKey(ctx, customer, LACRE_KEY_KIND.encryption, serializePublicKey(customerKeys.publicKey), "customer X-Wing key");
+  published.push(await publishKey(ctx, merchant, LACRE_KEY_KIND.signing, serializePublicKey(merchantKeys.publicKey), "merchant ML-DSA-65 key"));
+  published.push(await publishKey(ctx, customer, LACRE_KEY_KIND.encryption, serializePublicKey(customerKeys.publicKey), "customer X-Wing key"));
 
   const invoiceId = await createInvoice(ctx, merchant, customer.address, merchantKeys.secretKey);
   const plaintext = await readAndOpen(ctx, invoiceId, customerKeys.secretKey);
@@ -107,68 +126,60 @@ async function main(): Promise<void> {
   const merchantBefore = await balanceOf(ctx, merchant.address);
   await pay(ctx, customer, invoiceId);
   await verifyPaid(ctx, invoiceId, merchant.address, merchantBefore);
-  await printSummary(ctx);
 }
 
-// ---------- fork funding ----------
+// ---------- signers ----------
 
-async function fundOnFork(ctx: Context, accounts: readonly Address[]): Promise<void> {
-  const anvil = createTestClient({ mode: "anvil", chain: ctx.chain, transport: http(ctx.rpcUrl) }).extend(walletActions);
-  const minterAbi = parseAbi([
-    "function configureMinter(address minter, uint256 allowance) returns (bool)",
-    "function mint(address to, uint256 amount) returns (bool)",
-  ]);
-  const minterCall = { account: TUSD8_MASTER_MINTER, chain: ctx.chain, address: TUSD8_ADDRESS, abi: minterAbi } as const;
-  await anvil.setBalance({ address: TUSD8_MASTER_MINTER, value: FORK_GAS_WEI });
-  await anvil.impersonateAccount({ address: TUSD8_MASTER_MINTER });
-  const allowance = FORK_TUSD8 * BigInt(accounts.length);
-  const configure = await anvil.writeContract({
-    ...minterCall,
-    functionName: "configureMinter",
-    args: [TUSD8_MASTER_MINTER, allowance],
-  });
-  await ctx.client.waitForTransactionReceipt({ hash: configure });
-  for (const account of accounts) {
-    await anvil.setBalance({ address: account, value: FORK_GAS_WEI });
-    const mint = await anvil.writeContract({ ...minterCall, functionName: "mint", args: [account, FORK_TUSD8] });
-    await ctx.client.waitForTransactionReceipt({ hash: mint });
+/**
+ * `<ROLE>_ADDRESS` plus either `<ROLE>_ACCOUNT` (a keystore name in Foundry's keystore folder; cast
+ * prompts for its password) or, on `make fork` only, `<ROLE>_KEYSTORE` with `KEYSTORE_PASSWORD_FILE`.
+ */
+function loadSigner(role: "MERCHANT" | "CUSTOMER", label: string, chainId: number): CastSigner {
+  const address = requiredAddress(`${role}_ADDRESS`);
+  const account = process.env[`${role}_ACCOUNT`]?.trim();
+  const keystore = process.env[`${role}_KEYSTORE`]?.trim();
+  if (account && keystore) throw new Error(`Set ${role}_ACCOUNT or ${role}_KEYSTORE, not both.`);
+  if (account) return accountSigner(label, address, account);
+  if (!keystore) throw new Error(`Set ${role}_ACCOUNT to the name of a Foundry keystore.`);
+  if (chainId !== AEVUM_FORK_CHAIN_ID) {
+    throw new Error(`${role}_KEYSTORE with a password file is only for make fork. On Aevum use ${role}_ACCOUNT.`);
   }
-  await anvil.stopImpersonatingAccount({ address: TUSD8_MASTER_MINTER });
-  console.log("fork: funded both wallets with 10 tQDAY and 1 tUSD8");
+  return keystoreFileSigner(label, address, keystore, required("KEYSTORE_PASSWORD_FILE"));
 }
 
 // ---------- transactions ----------
 
-/** Simulate first (a bad call fails here, not on chain), then send a legacy transaction. */
-async function send(
-  ctx: Context,
-  account: LocalAccount,
-  label: string,
-  call: { readonly functionName: string; readonly args: readonly unknown[] },
-): Promise<void> {
-  const wallet = createWalletClient({ account, chain: ctx.chain, transport: http(ctx.rpcUrl) });
-  const request = { account, address: ctx.lacre, abi: lacreAbi, ...call } as never;
-  await ctx.client.simulateContract(request);
-  const hash = await wallet.writeContract({ ...(request as object), type: "legacy" } as never);
-  const receipt = await ctx.client.waitForTransactionReceipt({ hash });
-  if (receipt.status !== "success") throw new Error(`${label} reverted (${hash})`);
-  ctx.steps.push({ label, hash, gasUsed: receipt.gasUsed });
+/** Simulates first (a bad call fails here, before any password prompt), then sends with cast. */
+async function send(ctx: Context, signer: CastSigner, label: string, data: Hex): Promise<void> {
+  await ctx.client.call({ account: signer.address, to: ctx.lacre, data });
+  console.log(`→ ${label}: cast will ask for the ${signer.label} keystore password if it needs one`);
+  const receipt = castSend(ctx.rpcUrl, signer, ctx.lacre, data);
+  if (!receipt.success) throw new Error(`${label} reverted (${receipt.hash})`);
+  ctx.steps.push({ label, hash: receipt.hash, gasUsed: receipt.gasUsed });
   console.log(`✓ ${label}: ${receipt.gasUsed} gas, block ${receipt.blockNumber}`);
 }
 
 async function publishKey(
   ctx: Context,
-  account: LocalAccount,
-  kind: number,
+  owner: CastSigner,
+  kind: LacreKeyKind,
   serialized: string,
   label: string,
-): Promise<void> {
-  await send(ctx, account, `publish ${label}`, { functionName: "publishKey", args: [kind, stringToHex(serialized)] });
+): Promise<PublishedKey> {
+  const data = encodeFunctionData({ abi: lacreAbi, functionName: "publishKey", args: [kind, stringToHex(serialized)] });
+  await send(ctx, owner, `publish ${label}`, data);
+  const [version] = await ctx.client.readContract({
+    address: ctx.lacre,
+    abi: lacreAbi,
+    functionName: "activeKey",
+    args: [owner.address, kind],
+  });
+  return { owner, kind, version, label };
 }
 
 async function createInvoice(
   ctx: Context,
-  merchant: LocalAccount,
+  merchant: CastSigner,
   payer: Address,
   merchantSecret: SecretKey<"ml-dsa-65">,
 ): Promise<Hex> {
@@ -187,11 +198,30 @@ async function createInvoice(
     merchantSigningKey: merchantSecret,
   });
   console.log(`sealed: ${sealed.ciphertext.length}-byte ciphertext, ${sealed.signature.length}-byte signature`);
-  await send(ctx, merchant, "create invoice", {
+  const data = encodeFunctionData({
+    abi: lacreAbi,
     functionName: "createInvoice",
     args: [salt, payer, AMOUNT, toHex(sealed.ciphertext), toHex(sealed.signature)],
   });
+  await send(ctx, merchant, "create invoice", data);
   return sealed.invoiceId;
+}
+
+/** Revokes every key version this run published, each by its owner. Returns true if any failed. */
+async function revokePublished(ctx: Context, published: readonly PublishedKey[]): Promise<boolean> {
+  let anyFailed = false;
+  for (const key of published) {
+    const data = encodeFunctionData({ abi: lacreAbi, functionName: "revokeKey", args: [key.kind, key.version] });
+    try {
+      await send(ctx, key.owner, `revoke ${key.label} v${key.version}`, data);
+    } catch (error: unknown) {
+      anyFailed = true;
+      const reason = error instanceof Error ? error.message : String(error);
+      console.error(`✗ could not revoke ${key.label} v${key.version} of ${key.owner.address}: ${reason}`);
+      console.error(`  Its secret is gone. Revoke it by hand: cast send ${ctx.lacre} "revokeKey(uint8,uint24)" ${key.kind} ${key.version} --legacy ...`);
+    }
+  }
+  return anyFailed;
 }
 
 // ---------- reading back from the chain ----------
@@ -229,7 +259,7 @@ async function readAndOpen(ctx: Context, invoiceId: Hex, customerSecret: SecretK
 
 // ---------- payment ----------
 
-async function pay(ctx: Context, customer: LocalAccount, invoiceId: Hex): Promise<void> {
+async function pay(ctx: Context, customer: CastSigner, invoiceId: Hex): Promise<void> {
   const nonce = await ctx.client.readContract({
     address: ctx.lacre,
     abi: lacreAbi,
@@ -238,19 +268,28 @@ async function pay(ctx: Context, customer: LocalAccount, invoiceId: Hex): Promis
   });
   // Chain time, not the local clock: the contract checks validBefore against block.timestamp.
   const { timestamp } = await ctx.client.getBlock();
-  const validBefore = timestamp + AUTHORIZATION_SECONDS;
-  const signature = await customer.signTypedData({
+  const typedData = {
     domain: tusd8Domain(ctx.chain.id, TUSD8_ADDRESS),
     types: receiveWithAuthorizationTypes,
-    primaryType: "ReceiveWithAuthorization",
-    message: { from: customer.address, to: ctx.lacre, value: AMOUNT, validAfter: 0n, validBefore, nonce },
-  });
-  const { v, r, s, yParity } = parseSignature(signature);
-  const vByte = v !== undefined ? Number(v) : 27 + (yParity ?? 0);
-  await send(ctx, customer, "pay invoice (customer submits)", {
+    primaryType: "ReceiveWithAuthorization" as const,
+    message: { from: customer.address, to: ctx.lacre, value: AMOUNT, validAfter: 0n, validBefore: timestamp + AUTHORIZATION_SECONDS, nonce },
+  };
+  console.log(`→ sign the EIP-3009 authorization: cast will ask for the customer keystore password if it needs one`);
+  const signature = castSignTypedData(customer, { ...typedData, types: { EIP712Domain: EIP712_DOMAIN_TYPE, ...typedData.types } });
+  // Defense in depth: the signature must recover to the customer for exactly this typed data.
+  const signer = await recoverTypedDataAddress({ ...typedData, signature });
+  if (signer.toLowerCase() !== customer.address.toLowerCase()) {
+    throw new Error(`Authorization was signed by ${signer}, expected ${customer.address}`);
+  }
+  const v = Number.parseInt(signature.slice(130, 132), 16);
+  const r = `0x${signature.slice(2, 66)}` as Hex;
+  const s = `0x${signature.slice(66, 130)}` as Hex;
+  const data = encodeFunctionData({
+    abi: lacreAbi,
     functionName: "payWithAuthorization",
-    args: [invoiceId, 0n, validBefore, vByte, r, s],
+    args: [invoiceId, 0n, typedData.message.validBefore, v < 27 ? v + 27 : v, r, s],
   });
+  await send(ctx, customer, "pay invoice (customer submits)", data);
 }
 
 async function balanceOf(ctx: Context, account: Address): Promise<bigint> {
@@ -273,12 +312,13 @@ async function verifyPaid(ctx: Context, invoiceId: Hex, merchant: Address, merch
 }
 
 async function printSummary(ctx: Context): Promise<void> {
+  if (ctx.steps.length === 0) return;
   const { gasLimit } = await ctx.client.getBlock();
   const create = ctx.steps.find((step) => step.label === "create invoice");
   console.log("\nTransactions:");
   for (const step of ctx.steps) {
     const where = ctx.chain.id === aevumTestnet.id ? txUrl(step.hash) : step.hash;
-    console.log(`  ${step.label.padEnd(34)} ${String(step.gasUsed).padStart(9)} gas  ${where}`);
+    console.log(`  ${step.label.padEnd(40)} ${String(step.gasUsed).padStart(9)} gas  ${where}`);
   }
   if (create) {
     const share = (Number(create.gasUsed) / Number(gasLimit)) * 100;

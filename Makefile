@@ -17,7 +17,7 @@ AMOUNT      ?= 100
 # `make fork` runs under its own chain ID so wallets and signatures never mix it up with the real testnet.
 FORK_CHAIN  := 440050
 
-.PHONY: help install build abi test test-fork check anvil fork deploy-local deploy-fork deploy-aevum deploy-lacre-fork deploy-lacre-aevum e2e-fork mint deal dev
+.PHONY: help install build abi test test-fork check anvil fork deploy-local deploy-fork deploy-aevum deploy-lacre-fork deploy-lacre-aevum e2e-fork e2e-aevum mint deal dev
 
 help: ## Show this list
 	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  \033[36mmake %-14s\033[0m %s\n", $$1, $$2}'
@@ -82,10 +82,37 @@ deploy-lacre-aevum: ## Deploy Lacre to Aevum testnet (user only). Needs ACCOUNT=
 	@test -n "$(ACCOUNT)" || (echo "Set ACCOUNT=<name>. Create one with: cast wallet import <name> --interactive" && exit 1)
 	cd contracts && forge script script/DeployLacre.s.sol --rpc-url $(AEVUM_RPC) --broadcast --legacy --account $(ACCOUNT)
 
+# Same cast-only signing path as e2e-aevum, with two throwaway keystores (random password) in a temporary
+# folder that is deleted afterwards. Private keys never reach Node or the environment.
 e2e-fork: ## End-to-end Lacre flow on `make fork`. Needs LACRE=<address from deploy-lacre-fork>
 	@test -n "$(LACRE)" || (echo "Usage: make e2e-fork LACRE=0x..." && exit 1)
 	@test "$$(cast chain-id --rpc-url $(FORK_RPC))" = "$(FORK_CHAIN)" || (echo "This only works on 'make fork'." && exit 1)
-	RPC_URL=$(FORK_RPC) LACRE_ADDRESS=$(LACRE) pnpm --filter examples lacre-e2e
+	@KS=$$(mktemp -d) && trap 'rm -rf "$$KS"' EXIT && chmod 700 "$$KS" && \
+	  PW=$$(openssl rand -hex 16) && (umask 077 && printf '%s' "$$PW" > "$$KS/password") && \
+	  cast wallet new "$$KS" merchant --unsafe-password "$$PW" > /dev/null && \
+	  cast wallet new "$$KS" customer --unsafe-password "$$PW" > /dev/null && \
+	  M=$$(cast wallet address --keystore "$$KS/merchant" --password-file "$$KS/password") && \
+	  C=$$(cast wallet address --keystore "$$KS/customer" --password-file "$$KS/password") && \
+	  $(MAKE) --no-print-directory deal TO=$$M AMOUNT=1 && \
+	  $(MAKE) --no-print-directory deal TO=$$C AMOUNT=1 && \
+	  RPC_URL=$(FORK_RPC) LACRE_ADDRESS=$(LACRE) \
+	  MERCHANT_ADDRESS=$$M MERCHANT_KEYSTORE="$$KS/merchant" \
+	  CUSTOMER_ADDRESS=$$C CUSTOMER_KEYSTORE="$$KS/customer" \
+	  KEYSTORE_PASSWORD_FILE="$$KS/password" \
+	  pnpm --filter examples lacre-e2e
+
+# Every signature and transaction goes through `cast --account <keystore>`; cast asks for each password.
+# Run it in your own terminal (cast needs a TTY for the password prompts).
+MERCHANT_ACCOUNT ?= aevum-deployer
+CUSTOMER_ACCOUNT ?= lacre-customer
+e2e-aevum: ## End-to-end Lacre flow on Aevum testnet (user only). Needs LACRE, MERCHANT_ADDRESS, CUSTOMER_ADDRESS
+	@test -n "$(LACRE)" -a -n "$(MERCHANT_ADDRESS)" -a -n "$(CUSTOMER_ADDRESS)" || \
+	  (echo "Usage: make e2e-aevum LACRE=0x... MERCHANT_ADDRESS=0x... CUSTOMER_ADDRESS=0x... [MERCHANT_ACCOUNT=aevum-deployer] [CUSTOMER_ACCOUNT=lacre-customer]" && exit 1)
+	@test "$$(cast chain-id --rpc-url $(AEVUM_RPC))" = "44005" || (echo "$(AEVUM_RPC) is not Aevum testnet (44005)." && exit 1)
+	RPC_URL=$(AEVUM_RPC) LACRE_ADDRESS=$(LACRE) \
+	  MERCHANT_ADDRESS=$(MERCHANT_ADDRESS) MERCHANT_ACCOUNT=$(MERCHANT_ACCOUNT) \
+	  CUSTOMER_ADDRESS=$(CUSTOMER_ADDRESS) CUSTOMER_ACCOUNT=$(CUSTOMER_ACCOUNT) \
+	  pnpm --filter examples lacre-e2e
 
 mint: ## `make anvil` only: mint AMOUNT MockUSD8 to TO. Needs CHECKOUT=<address>
 	@test -n "$(TO)" -a -n "$(CHECKOUT)" || (echo "Usage: make mint TO=0x... CHECKOUT=0x... [AMOUNT=100]" && exit 1)
