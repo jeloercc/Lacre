@@ -32,6 +32,8 @@
     ],
     "ask": [
       "Bash(make deploy-aevum *)",
+      "Bash(make deploy-lacre-aevum *)",
+      "Bash(make e2e-aevum *)",
       "Bash(forge script *)",
       "Bash(cast send *)",
       "Bash(git push *)",
