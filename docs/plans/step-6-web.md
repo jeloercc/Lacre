@@ -268,11 +268,21 @@ X-Frame-Options: DENY
 3. CSP generator, `vercel.json`, determinism and CSP tests.
 4. Wallet layer (EIP-6963, A, E), startup check (B), `packages/aevum/src/lacre-invoice.ts`.
 5. Vault, test first (C, D).
-6. Keys screen; measure Argon2id.
+6. Keys screen (done). Argon2id measurement moved after task 10 (see below).
 7. Merchant screen.
 8. Customer screen and `pay.ts`, test first (F).
 9. Receipts and control screen.
 10. Playwright on the fork (G, H), accessibility review, security review, `/verify`.
+
+### After task 10: measure Argon2id (approved in principle by the user, 2026-12-01)
+
+The current values (19 MiB, t=2, p=1) already meet the approved floor; the benchmark refines them later.
+
+- **Targets:** Safari on the Mac, the MetaMask in-app browser on the user's phone, and that phone's default browser. Don't assume the phone's platform.
+- **Tool:** a standalone page in `tools/argon2-bench/`, outside `web/`, so the production build, its build ID and `vercel.json` don't change. It is bundled from the same pinned `@noble/hashes` 2.4.0 with `esbuild`, added as an explicit dev dependency at the exact version already in the lockfile (0.28.2) instead of relying on the transitive copy. The bundle output is git-ignored.
+- **Server:** a small `node:http` server that serves only the benchmark's own files. It runs only while the user measures and is stopped right after.
+- **Measured:** `m` of 19, 32, 46 and 64 MiB × `t` of 2 and 3, with `p = 1`. The page shows the median and worst time and any out-of-memory failure, for the user to copy; it sends nothing anywhere.
+- **Choosing the values:** the largest setting that stays under about 1 to 1.5 s on the slowest target, never below the floor. The user approves it; then `decisions.md` and the vault default change together.
 
 ### Task 10: browser-only parts the Playwright run must cover
 
