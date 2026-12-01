@@ -45,6 +45,8 @@ Approved by the user on 2026-11-30. `docs/context/decisions.md` stays authoritat
 
 The Vercel build must use the same Node and pnpm versions as the local build (Node 26.13, pnpm 10.8.1, see `CLAUDE.local.md` and `packageManager` in `package.json`). The inline scripts the CSP hashes depend on the toolchain: on 2026-12-01 the CI `web` job on Node 22 produced different inline scripts from Node 26 and failed the `vercel.json` check, while the `packages` job on Node 26 matched. Because `pnpm build` runs `node ../tools/csp-headers.mjs --check`, any mismatch fails the deploy instead of shipping pages whose scripts the CSP blocks.
 
+Node is pinned in `.node-version` (26.13.1, read by every CI job) and `engines.node` is `26.x`. Vercel offers Node 26.x but only guarantees the major version and rolls out minor and patch updates itself, so a build on Vercel can drift from ours and the check would then fail the deploy. **Preferred deploy:** build locally with the pinned toolchain, run the tests, then `vercel deploy --prebuilt`, so the shipped files are exactly the ones the tests checked. The final choice is made with the user at deploy time.
+
 ## The 4 screens
 
 1. **Keys (`/keys`):** generate X-Wing and ML-DSA-65 pairs in the browser; lock them with passkey PRF (checked at creation, then two `get()` calls must return identical output) or a password; mandatory backup file (Argon2id + AES-256-GCM), re-selected and decrypted before "Register on-chain" unlocks; `publishKey`; note J.
