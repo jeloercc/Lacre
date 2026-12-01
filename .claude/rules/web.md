@@ -10,7 +10,9 @@ Full decisions in `docs/context/decisions.md` (6 and 7).
 ## Architecture
 
 - **Static, no server:** no API routes, no relayer and no database. Remove the kit's `src/app/api/relay`.
-- **Injected browser wallets only**, with wagmi's `injected` connector. Remove RainbowKit and WalletConnect.
+- **Injected browser wallets only**, through `viem` directly: EIP-6963 discovery plus a `window.ethereum` fallback for in-wallet mobile browsers. No wagmi (it always installs `@wagmi/connectors`, with WalletConnect, MetaMask SDK and Coinbase), no RainbowKit, no WalletConnect (user decision, 2026-11-30).
+- EIP-6963 announcements are untrusted: show the wallet name as plain text and never render their icons.
+- Before every signature and transaction, the wallet's `eth_chainId` must equal the app's chain; otherwise refuse and offer `wallet_switchEthereumChain`.
 - Network and reads through `@aevum-kit/aevum`: `getLogsChunked` and `type: "legacy"` transactions.
 - Read each invoice using the block number the contract stored.
 - All encryption and signing go through `packages/lacre-crypto`; components never call `@pqc-sdk/core` directly.

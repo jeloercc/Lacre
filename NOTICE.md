@@ -26,8 +26,9 @@ Versions and licenses were read from each package's own `package.json`.
 `@pqc-sdk/core` is the author's own SDK, published before the challenge and used here as a dependency.
 It has no external audit and is not FIPS 140-3 validated.
 
-Lacre also uses `viem`, `tsx` and `typescript` at the kit's versions (listed below). `@rainbow-me/rainbowkit`
-is still in the kit's `web` app and will be removed when the Lacre web app replaces it.
+Lacre also uses `viem`, `tsx` and `typescript` at the kit's versions (listed below). The Lacre web app removed
+the kit's `@rainbow-me/rainbowkit`, `wagmi` and `@tanstack/react-query` (injected wallets only, through `viem`)
+and upgraded `next` from the kit's 16.4.3 to 16.4.6.
 
 ## The kit
 
@@ -46,11 +47,8 @@ their own LICENSE files, and the JavaScript packages are installed from npm.
 
 | Package | Version | License | Used in |
 |---|---|---|---|
-| next | 16.4.3 | MIT | web |
+| next | 16.4.6 | MIT | web |
 | react, react-dom | 19.2.0 | MIT | web |
-| @rainbow-me/rainbowkit | 2.2.11 | MIT | web |
-| wagmi | 2.19.5 | MIT | web |
-| @tanstack/react-query | 5.90.2 | MIT | web |
 | viem | 2.57.12 | MIT | web, examples, packages/aevum |
 | tsx | 4.23.15 | MIT | examples (dev) |
 | typescript | 5.9.3 | Apache-2.0 | all (dev) |
