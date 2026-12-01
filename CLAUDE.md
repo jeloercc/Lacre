@@ -66,6 +66,7 @@ Steps 1 and 2 are done by the user. You work on steps 3 to 8, except items marke
    Done when: round-trip, tampering, wrong-key and wrong-context tests pass.
 5. **Deployment:** first on `make fork`; **[user]** deploys to Aevum with their keystore; then an end-to-end script on Aevum.
    Done when: the transaction hashes are visible on https://explorer-test.qday.info.
+   Status (2026-11-30): the live Aevum run is blocked until the QDay team sends test funds. Neither faucet works for us (see `docs/context/aevum.md`), so on 2026-11-30 we asked in `#dev-support` for funds for `lacre-customer` `0x8E862700896c18F5A8A545EDe1c3f53218fDDAfA`; no reply yet. `aevum-deployer` `0xE7c6b2b0d4E7b9E5BE55e391E4E40E7D5e72E6Ab` has no funds either. Once the customer is funded: the user sends 0.3 tQDAY from `lacre-customer` to `aevum-deployer` with `cast` (password prompt), then runs `make deploy-lacre-aevum`, then `make e2e-aevum`. Meanwhile the local fork (`make fork`, `make e2e-fork`) has everything needed.
 6. **Static web app.**
    Done when: `pnpm -r typecheck` and the static build pass, and the full flow works on Aevum on desktop and inside a mobile wallet browser.
 7. **MCP agent** (in parallel with 6).

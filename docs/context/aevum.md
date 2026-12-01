@@ -22,8 +22,9 @@ Main source: the official kit's README, https://github.com/qday-io/aevum-starter
 
 ## Funds
 
-- **Discord faucet:** react ✅ in `#verify`, then run `/faucet <address>`. It gives **1 tQDAY + 5 tUSD8, once per Discord account and once per address.** tUSD8 is scarce: use small amounts on the real testnet.
-- **Web faucet:** https://faucet.qday.info (check its rules on the page).
+- **Discord faucet:** reacting ✅ in `#verify` gives the Verified role and unlocks a `#faucet` channel. In `#faucet`, type `/faucet`, pick the QDay Faucet command from the popup and paste the address into its `address` field. It gives **1 tQDAY + 5 tUSD8 per claim** (confirmed by the bot's messages in `#faucet`, 2026-11-30), **once per Discord account and once per address** (per the starter kit README). It also requires the Discord account to be **at least 30 days old**: for our account the bot replied "Your Discord account must be at least 30 days old to use the faucet." Our account does not meet that yet, so nothing was sent.
+- **Web faucet:** https://faucet.qday.info gives only tQDAY (5 tQDAY every 24 hours), never tUSD8. It refused our addresses with "Not eligible: this address holds no ETH, USDT or USDC on Ethereum mainnet" (checked on 2026-11-30).
+- So for our account, the QDay team is the only tUSD8 source until the account is 30 days old; see the status line under step 5 in `CLAUDE.md`. tUSD8 is scarce: use small amounts on the real testnet.
 - **Local copy:** `make deal TO=<address>` gives 100 tUSD8 and 10 tQDAY, on `make fork` only. Use it for all testing.
 
 ## Known pitfalls (from the kit)
