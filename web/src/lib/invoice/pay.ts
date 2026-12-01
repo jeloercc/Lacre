@@ -12,6 +12,7 @@ import {
   hexToBytes,
   keccak256,
   parseAbi,
+  parseEventLogs,
   parseSignature,
   recoverTypedDataAddress,
   type Address,
@@ -53,7 +54,8 @@ export type PayErrorCode =
   | "WRONG_ACCOUNT"
   | "WRONG_SIGNER"
   | "PLAN_EXPIRED"
-  | "PAYMENT_NOT_CONFIRMED";
+  | "PAYMENT_NOT_CONFIRMED"
+  | "PAYMENT_MISMATCH";
 
 const MESSAGES: Readonly<Record<PayErrorCode, string>> = {
   INVALID_ID: "This payment link is not valid: the invoice number must be 0x followed by 64 hexadecimal characters.",
@@ -71,6 +73,8 @@ const MESSAGES: Readonly<Record<PayErrorCode, string>> = {
   WRONG_SIGNER: "The signature did not come from the payer's account. Nothing was sent.",
   PLAN_EXPIRED: "The payment authorization is about to expire. Review the payment again.",
   PAYMENT_NOT_CONFIRMED: "The transaction landed, but the network does not show this invoice as paid. Check it before trying again.",
+  PAYMENT_MISMATCH:
+    "The payment record in the transaction does not match the invoice you were shown. Check the transaction on the explorer.",
 };
 
 export class PayError extends Error {
@@ -166,6 +170,10 @@ export async function openInvoice({ vault, rpc, lacre, chainId, account, invoice
 export interface PaymentPlan {
   readonly invoiceId: Hex;
   readonly payer: Address;
+  /** The merchant shown as the signer: the InvoicePaid log must name the same one. */
+  readonly merchant: Address;
+  /** The block the invoice was created in, for the explorer link shown before paying. */
+  readonly createdBlock: bigint;
   readonly amount: bigint;
   /** The authorization's `to`: the Lacre contract, which pulls the tokens and pays the merchant. */
   readonly recipient: Address;
@@ -184,6 +192,25 @@ export interface PaymentPlan {
       readonly nonce: Hex;
     };
   };
+}
+
+/**
+ * Security review 1: the receipt's InvoicePaid log (from Lacre, exactly one) must name the invoice, payer,
+ * merchant and amount that were shown. It narrows what a lying RPC can get away with; it is still the same
+ * RPC (see the threat model, "Single RPC").
+ */
+function assertPaidAsShown(receipt: TransactionReceipt, lacre: Address, plan: PaymentPlan): void {
+  const fromLacre = receipt.logs.filter((log) => log.address.toLowerCase() === lacre.toLowerCase());
+  const paid = parseEventLogs({ abi: lacreAbi, logs: fromLacre, eventName: "InvoicePaid", strict: true });
+  const [event] = paid;
+  const matches =
+    paid.length === 1 &&
+    event !== undefined &&
+    event.args.id.toLowerCase() === plan.invoiceId.toLowerCase() &&
+    event.args.payer.toLowerCase() === plan.payer.toLowerCase() &&
+    event.args.merchant.toLowerCase() === plan.merchant.toLowerCase() &&
+    event.args.amount === plan.amount;
+  if (!matches) throw new PayError("PAYMENT_MISMATCH");
 }
 
 /** `Lacre.authorizationNonce(id)`: keccak256(abi.encode(lacre, id)). */
@@ -215,6 +242,8 @@ export async function preparePayment(deps: {
   return {
     invoiceId: record.invoiceId,
     payer: record.payer,
+    merchant: record.merchant,
+    createdBlock: record.createdBlock,
     amount: record.amount,
     recipient: lacre,
     token,
@@ -292,5 +321,6 @@ export async function payInvoice(deps: PayDeps): Promise<TransactionReceipt> {
   );
   const after = await rpc.readContract({ address: lacre, abi: lacreAbi, functionName: "invoiceOf", args: [plan.invoiceId] });
   if (after.status !== LACRE_INVOICE_STATUS.paid) throw new PayError("PAYMENT_NOT_CONFIRMED");
+  assertPaidAsShown(receipt, lacre, plan);
   return receipt;
 }

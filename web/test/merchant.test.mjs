@@ -308,3 +308,22 @@ test("worst case: 1,000 of the widest allowed characters plus the JSON and a ful
   }
   assert.equal(encodeInvoiceText(widest).length, 4000 + '{"kind":"lacre-invoice-text","v":1,"description":"","dueDate":"2099-12-31"}'.length);
 });
+
+test("the signature is verified with the registered key before createInvoice; a mismatched secret sends nothing", async () => {
+  const chain = fakeChain();
+  const vault = new Vault(new MemoryVaultStore());
+  const prf = crypto.getRandomValues(new Uint8Array(32));
+  await vault.createWithPasskey({ credentialId: crypto.getRandomValues(new Uint8Array(16)), prfOutputs: [prf.slice(), prf.slice()] });
+  const wrong = await generateSigningKeyPair();
+  // The registered public key with a secret that does not belong to it (what a zeroed key also gives).
+  await vault.addKey({
+    chainId: CHAIN_ID,
+    contract: LACRE,
+    account: MERCHANT,
+    publicKey: serializePublicKey(merchantKeys.publicKey),
+    secretKey: wrong.secretKey,
+    keyVersion: 1,
+  });
+  await assert.rejects(createInvoice(deps(chain, vault)), isMerchant("SIGNATURE_CHECK_FAILED"));
+  assert.equal(chain.sent.length, 0);
+});

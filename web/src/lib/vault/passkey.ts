@@ -1,5 +1,8 @@
 // Passkey with the WebAuthn PRF extension (design, section 3). Only the credential ID is stored; the PRF
-// output goes straight into HKDF (vault.ts) and is zeroed. The browser calls are covered by the Playwright
+// output goes straight into HKDF (vault.ts) and is zeroed. The real protection is that PRF output: only
+// the authenticator can produce it, and only the right output decrypts the vault's verifier. The UV flag
+// and credential ID checks read what the browser reports (no assertion signature is verified, since no
+// public key is stored), so they are defence in depth, not the boundary. The browser calls are covered by the Playwright
 // test with a virtual authenticator (task 10); the checks the vault relies on are unit-tested.
 
 export interface PasskeyAssertion {
@@ -32,11 +35,15 @@ async function prfInput(): Promise<ArrayBuffer> {
 
 type PrfResults = { prf?: { enabled?: boolean; results?: { first?: ArrayBuffer | ArrayBufferView } } };
 
-function prfBytes(credential: PublicKeyCredential): Uint8Array | undefined {
-  const first = (credential.getClientExtensionResults() as PrfResults).prf?.results?.first;
+/** A copy of exactly the PRF output's bytes (an ArrayBuffer or a view: its byteOffset and byteLength), or undefined. */
+export function prfOutputBytes(first: ArrayBuffer | ArrayBufferView | undefined): Uint8Array | undefined {
   if (!first) return undefined;
-  const bytes = first instanceof ArrayBuffer ? new Uint8Array(first.slice(0)) : new Uint8Array(first.buffer.slice(0));
+  const bytes = first instanceof ArrayBuffer ? new Uint8Array(first.slice(0)) : new Uint8Array(first.buffer, first.byteOffset, first.byteLength).slice();
   return bytes.length === PRF_BYTES ? bytes : undefined;
+}
+
+function prfBytes(credential: PublicKeyCredential): Uint8Array | undefined {
+  return prfOutputBytes((credential.getClientExtensionResults() as PrfResults).prf?.results?.first);
 }
 
 /** One assertion with the PRF extension and user verification required. Returns undefined if PRF gave nothing. */

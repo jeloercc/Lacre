@@ -46,3 +46,4 @@ export {
   PASSWORD_MIN_CODE_POINTS,
   type Argon2idParams,
 } from './kdf.ts';
+export { verifyInvoiceSignature, type VerifyInvoiceSignatureInput } from './verify.ts';

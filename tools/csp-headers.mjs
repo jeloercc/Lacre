@@ -81,6 +81,8 @@ export function contentSecurityPolicy({ scripts, styles }, { test = false, extra
     ["form-action", "'none'"],
     ["frame-ancestors", "'none'"],
     ["object-src", "'none'"],
+    // No require-trusted-types-for 'script': tried (security review 7) and removed, because the Next.js
+    // runtime assigns script URLs for its chunks without a Trusted Types policy, and the browser blocks them.
     ...(test ? [] : [["upgrade-insecure-requests"]]),
   ];
   return directives.map((d) => d.join(" ")).join("; ");
@@ -109,7 +111,8 @@ export function securityHeaders(hashes, options = {}) {
  */
 export function vercelConfig(outDir = OUT_DIR) {
   const headers = securityHeaders(inlineHashes(outDir)).map(([key, value]) => ({ key, value }));
-  const config = { cleanUrls: true, trailingSlash: false, headers: [{ source: "/(.*)", headers }] };
+  // buildCommand: a build on Vercel runs the checked build (stale CSP hashes or a local RPC fail it).
+  const config = { buildCommand: "pnpm build", cleanUrls: true, trailingSlash: false, headers: [{ source: "/(.*)", headers }] };
   return `${JSON.stringify(config, null, 2)}\n`;
 }
 

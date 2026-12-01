@@ -3,7 +3,7 @@
 // parameters only. Read back, it is untrusted: size cap, strict schema, KDF bounds, and every entry's AAD
 // rebuilt from the file's own fields.
 import type { Address } from "viem";
-import { ARGON2ID_FLOOR, checkKeyPair, derivePasswordSecret, type SecretKey } from "@lacre/crypto";
+import { ARGON2ID_FLOOR, checkKeyPair, derivePasswordSecret, type Argon2idParams, type SecretKey } from "@lacre/crypto";
 import { HKDF_INFO, deriveAesKey, sameBytes, seal, unseal } from "./aes.ts";
 import { VaultError } from "./errors.ts";
 import {
@@ -29,6 +29,13 @@ export const BACKUP_FORMAT = "lacre-backup";
 export const BACKUP_VERSION = 1;
 export const BACKUP_MAX_BYTES = 1024 * 1024;
 export const BACKUP_MAX_ENTRIES = 64;
+/** What this app writes for backups. Raised together with the import ceiling after the Argon2id benchmark. */
+export const BACKUP_KDF_PARAMS: Argon2idParams = ARGON2ID_FLOOR;
+/**
+ * The most Argon2id work an imported backup may ask for: what the app writes plus a small margin, well
+ * under the general ceiling, so a crafted file can't freeze the tab (security review 4).
+ */
+export const BACKUP_IMPORT_CEILING: Argon2idParams = Object.freeze({ m: 32_768, t: 3, p: 1 });
 const NO_CREDENTIAL = new Uint8Array(HASH_BYTES);
 
 /** Which keys a backup covers: one account's keys on one Lacre contract on one chain. */
@@ -77,6 +84,9 @@ function parseBackup(text: unknown): ParsedBackup {
     assertKeys(value, ["format", "version", "kdf", "chainId", "contract", "account", "entries"]);
     const kdf = parseKdf(value.kdf);
     if (kdf.type !== "argon2id") throw new VaultError("BACKUP_INVALID");
+    if (kdf.m > BACKUP_IMPORT_CEILING.m || kdf.t > BACKUP_IMPORT_CEILING.t || kdf.p > BACKUP_IMPORT_CEILING.p) {
+      throw new VaultError("KDF_OUT_OF_BOUNDS");
+    }
     const { entries } = value;
     if (!Array.isArray(entries) || entries.length === 0 || entries.length > BACKUP_MAX_ENTRIES) throw new VaultError("BACKUP_INVALID");
     const parsed = entries.map((entry: unknown) => {
@@ -134,7 +144,10 @@ export async function exportBackup(vault: Vault, scope: BackupScope, password: s
   if (!vault.isUnlocked()) throw new VaultError("LOCKED");
   const keys = (await vault.listKeys()).filter((k) => inScope(k, scope));
   if (keys.length === 0) throw new VaultError("NOT_FOUND");
-  const params = options.params ?? ARGON2ID_FLOOR;
+  const params = options.params ?? BACKUP_KDF_PARAMS;
+  if (params.m > BACKUP_IMPORT_CEILING.m || params.t > BACKUP_IMPORT_CEILING.t || params.p > BACKUP_IMPORT_CEILING.p) {
+    throw new VaultError("KDF_OUT_OF_BOUNDS"); // a file this app could not import again
+  }
   const kdf = { type: "argon2id" as const, ...params, salt: crypto.getRandomValues(new Uint8Array(SALT_BYTES)) };
   const key = await backupKey(password, kdf, options.onWorking);
   const header = { kdf, scope };

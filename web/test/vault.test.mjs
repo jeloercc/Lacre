@@ -446,3 +446,35 @@ test("deleteKey removes a record, and only when unlocked", async () => {
   vault.lock();
   await assert.rejects(vault.deleteKey(id), isCode("LOCKED"));
 });
+
+// ---------- lock during an operation (security review 3) ----------
+
+test("an unlock still running when lock() is called does not leave the vault unlocked", async () => {
+  const { store } = await passwordVault();
+  const vault = new Vault(store);
+  const pending = vault.unlockWithPassword(PASSWORD);
+  vault.lock();
+  await assert.rejects(pending, isCode("LOCKED"));
+  assert.equal(vault.isUnlocked(), false);
+});
+
+test("a key use that started before lock() never reaches its callback", async () => {
+  const { vault } = await passkeyVault();
+  const id = await vault.addKey(keyInput(xwing));
+  let ran = false;
+  const pending = vault.withSecretKey(id, "check", async () => {
+    ran = true;
+  });
+  vault.lock();
+  await assert.rejects(pending, isCode("LOCKED"));
+  assert.equal(ran, false);
+});
+
+test("prfOutputBytes copies exactly the view it is given (byteOffset and byteLength)", async () => {
+  const { prfOutputBytes } = await import("../src/lib/vault/passkey.ts");
+  const buffer = new Uint8Array(64).map((_, i) => i).buffer;
+  assert.deepEqual([...prfOutputBytes(new Uint8Array(buffer, 16, 32))], Array.from({ length: 32 }, (_, i) => i + 16));
+  assert.deepEqual([...prfOutputBytes(buffer.slice(0, 32))], Array.from({ length: 32 }, (_, i) => i));
+  assert.equal(prfOutputBytes(new Uint8Array(buffer, 0, 31)), undefined);
+  assert.equal(prfOutputBytes(undefined), undefined);
+});

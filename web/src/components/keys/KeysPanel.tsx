@@ -3,12 +3,13 @@
 // The unlocked Keys screen: the account's keys, then the steps in order (generate, save and check the
 // backup, register on-chain), and restoring from a backup file. Registration is enabled only after the
 // re-import check passed (vault.canRegister), and every transaction goes through the guarded wallet.
-import type { FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import type { Address, Hex } from "viem";
 import { backupFileName, generateKeys, keysForScope, keysStep, reconcileRestoredKeys, registerKey } from "@/lib/keys/flow";
 import { appNetwork, appRpc } from "@/lib/network";
 import { BACKUP_MAX_BYTES, checkBackup, exportBackup, importBackup, type BackupScope } from "@/lib/vault/backup";
 import { VaultError } from "@/lib/vault/errors";
+import { generateBackupPassword } from "@/lib/vault/password";
 import type { KeyInfo } from "@/lib/vault/vault";
 import { sendLegacyTransaction } from "@/lib/wallet/guarded";
 import { useVault } from "../VaultProvider";
@@ -69,24 +70,53 @@ function KeyTable({ keys }: { keys: readonly KeyInfo[] }) {
   );
 }
 
+/**
+ * The generated backup password (the default): kept in a ref and written straight into the page, never in
+ * React state or props, and cleared when the step unmounts. The user types it again to check the backup.
+ */
+function useGeneratedPassword() {
+  const value = useRef("");
+  const shown = useRef<HTMLElement | null>(null);
+  const regenerate = () => {
+    value.current = generateBackupPassword();
+    if (shown.current) shown.current.textContent = value.current;
+  };
+  useEffect(() => {
+    regenerate();
+    return () => {
+      value.current = "";
+      if (shown.current) shown.current.textContent = "";
+    };
+  }, []);
+  return { value, shown, regenerate };
+}
+
 function BackupStep({ scope }: { scope: BackupScope }) {
   const { vault, refresh } = useVault();
   const save = useAction();
   const check = useAction();
+  const [custom, setCustom] = useState(false);
+  const generated = useGeneratedPassword();
 
-  const onSave = (event: FormEvent<HTMLFormElement>) => {
+  const saveWith = (password: string) =>
+    save.run(async (setWorking) => {
+      if (!vault) return;
+      const text = await exportBackup(vault, scope, password, { onWorking: () => setWorking(ARGON_WORKING) });
+      download(backupFileName(scope.account, new Date()), text);
+      return "Backup saved. Now select that file below and type its password to check it.";
+    });
+
+  const onSaveCustom = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     const data = new FormData(event.currentTarget);
     const password = String(data.get("password") ?? "");
     const confirm = String(data.get("confirm") ?? "");
     event.currentTarget.reset();
-    void save.run(async (setWorking) => {
-      if (!vault) return;
-      if (password !== confirm) return "The two passwords don't match. Nothing was saved.";
-      const text = await exportBackup(vault, scope, password, { onWorking: () => setWorking(ARGON_WORKING) });
-      download(backupFileName(scope.account, new Date()), text);
-      return "Backup saved. Now select that file below to check it.";
-    });
+    if (password !== confirm) {
+      void save.run(async () => "The two passwords don't match. Nothing was saved.");
+      return;
+    }
+    void saveWith(password);
   };
 
   const onCheck = (event: FormEvent<HTMLFormElement>) => {
@@ -106,31 +136,59 @@ function BackupStep({ scope }: { scope: BackupScope }) {
       <div>
         <h2 id="backup-step">2. Save your backup, then check it</h2>
         <p className="sub">
-          The backup file is the only way to recover these keys or move them to another device. It is encrypted with the password
-          you choose here (at least 15 characters) and holds no readable secret.
+          The backup file is the only way to recover these keys or move them to another device. It is encrypted with a password and
+          holds no readable secret.
         </p>
       </div>
-      <form className="stack-tight" onSubmit={onSave}>
-        <label className="field-label">
-          Backup password
-          <input className="field" name="password" type="password" autoComplete="new-password" required />
-        </label>
-        <label className="field-label">
-          Repeat the backup password
-          <input className="field" name="confirm" type="password" autoComplete="new-password" required />
-        </label>
-        <button type="submit" className="btn secondary" disabled={save.busy}>
-          Save backup file
-        </button>
-        <ActionStatus action={save} />
-      </form>
+      {!custom ? (
+        <div className="stack-tight">
+          <p className="field-label">Your backup password (generated, 120 random bits)</p>
+          <p className="generated-password mono" ref={(el) => { generated.shown.current = el; if (el) el.textContent = generated.value.current; }} />
+          <p className="fine">
+            Write it down or store it in a password manager now. You will type it in the next step to check the backup, and you need it
+            to restore your keys.
+          </p>
+          <div className="row">
+            <button type="button" className="btn secondary" onClick={() => void saveWith(generated.value.current)} disabled={save.busy}>
+              Save backup file
+            </button>
+            <button type="button" className="btn ghost small" onClick={generated.regenerate} disabled={save.busy}>
+              Generate another
+            </button>
+            <button type="button" className="btn ghost small" onClick={() => setCustom(true)} disabled={save.busy}>
+              Use my own password instead
+            </button>
+          </div>
+          <ActionStatus action={save} />
+        </div>
+      ) : (
+        <form className="stack-tight" onSubmit={onSaveCustom}>
+          <label className="field-label">
+            Backup password (at least 15 characters)
+            <input className="field" name="password" type="password" autoComplete="new-password" required />
+          </label>
+          <label className="field-label">
+            Repeat the backup password
+            <input className="field" name="confirm" type="password" autoComplete="new-password" required />
+          </label>
+          <div className="row">
+            <button type="submit" className="btn secondary" disabled={save.busy}>
+              Save backup file
+            </button>
+            <button type="button" className="btn ghost small" onClick={() => setCustom(false)} disabled={save.busy}>
+              Use a generated password
+            </button>
+          </div>
+          <ActionStatus action={save} />
+        </form>
+      )}
       <form className="stack-tight" onSubmit={onCheck}>
         <label className="field-label">
           Select the backup file you saved
           <input className="field" name="file" type="file" accept="application/json,.json" required />
         </label>
         <label className="field-label">
-          Backup password
+          Password of that backup
           <input className="field" name="password" type="password" autoComplete="off" required />
         </label>
         <button type="submit" className="btn" disabled={check.busy}>

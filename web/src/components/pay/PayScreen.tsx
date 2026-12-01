@@ -71,6 +71,7 @@ function InvoiceDetails({ opened }: { opened: OpenedInvoice }) {
 function PaySection({ opened, lacre, onPaid }: { opened: OpenedInvoice; lacre: Address; onPaid: (hash: Hex) => void }) {
   const wallet = useWallet();
   const [plan, setPlan] = useState<PaymentPlan>();
+  const explorer = appNetwork.hasExplorer ? appNetwork.chain.blockExplorers?.default.url : undefined;
   const review = useAction();
   const pay = useAction();
 
@@ -112,8 +113,25 @@ function PaySection({ opened, lacre, onPaid }: { opened: OpenedInvoice; lacre: A
   return (
     <section className="card stack" aria-labelledby="pay">
       <h2 id="pay">Your wallet will ask you to sign this</h2>
-      <p className="sub">Compare it with the wallet&apos;s prompt. If anything differs, reject it in the wallet.</p>
+      <p className="sub">
+        Compare it with the wallet&apos;s prompt. If anything differs, reject it in the wallet. The invoice number and block let you check
+        the invoice on the explorer, independently of this app.
+      </p>
       <dl className="kv">
+        <dt>Invoice number</dt>
+        <dd className="mono">{plan.invoiceId}</dd>
+        <dt>Created in block</dt>
+        <dd>
+          {plan.createdBlock.toString()}
+          {explorer && (
+            <>
+              {" "}
+              <a href={`${explorer}/block/${plan.createdBlock.toString()}`} rel="noreferrer noopener" target="_blank">
+                Check it on the explorer
+              </a>
+            </>
+          )}
+        </dd>
         <dt>Type</dt>
         <dd>tUSD8 ReceiveWithAuthorization (EIP-3009)</dd>
         <dt>Amount</dt>

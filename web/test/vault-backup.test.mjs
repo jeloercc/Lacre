@@ -270,3 +270,39 @@ test("registration end to end: lookup, then confirm re-encrypts with the version
   await vault.confirmRegistration(id, published);
   assert.equal((await vault.listKeys())[0].keyVersion, 3);
 });
+
+// ---------- import ceiling and generated passwords (security review 2 and 4) ----------
+
+test("imported backups may not ask for more Argon2id work than the app writes plus a small margin", async () => {
+  const { BACKUP_IMPORT_CEILING, BACKUP_KDF_PARAMS } = await import("../src/lib/vault/backup.ts");
+  assert.ok(BACKUP_IMPORT_CEILING.m >= BACKUP_KDF_PARAMS.m && BACKUP_IMPORT_CEILING.t >= BACKUP_KDF_PARAMS.t);
+  assert.ok(BACKUP_IMPORT_CEILING.m <= 2 * BACKUP_KDF_PARAMS.m && BACKUP_IMPORT_CEILING.t <= BACKUP_KDF_PARAMS.t + 1);
+  const { vault } = await vaultWithKeys();
+  const file = JSON.parse(await exportBackup(vault, scope, BACKUP_PASSWORD));
+  for (const kdf of [{ m: BACKUP_IMPORT_CEILING.m + 1 }, { t: BACKUP_IMPORT_CEILING.t + 1 }, { m: 262_144, t: 10 }]) {
+    const text = JSON.stringify({ ...file, kdf: { ...file.kdf, ...kdf } });
+    await assert.rejects(importBackup(vault, text, BACKUP_PASSWORD), isCode("KDF_OUT_OF_BOUNDS"), JSON.stringify(kdf));
+    await assert.rejects(checkBackup(vault, text, BACKUP_PASSWORD, scope), isCode("KDF_OUT_OF_BOUNDS"), JSON.stringify(kdf));
+  }
+});
+
+test("a generated backup password has at least 100 bits from the CSPRNG, shown in groups, and is accepted", async () => {
+  const { generateBackupPassword, GENERATED_PASSWORD_BITS } = await import("../src/lib/vault/password.ts");
+  const { normalizePassword } = await import("@lacre/crypto");
+  assert.ok(GENERATED_PASSWORD_BITS >= 100);
+  const seen = new Set();
+  for (let i = 0; i < 200; i++) {
+    const password = generateBackupPassword();
+    assert.match(password, /^[0-9A-HJKMNP-TV-Z]{4}(-[0-9A-HJKMNP-TV-Z]{4}){5}$/, password);
+    normalizePassword(password);
+    seen.add(password);
+  }
+  assert.equal(seen.size, 200);
+});
+
+test("a backup made with a generated password round-trips", async () => {
+  const { generateBackupPassword } = await import("../src/lib/vault/password.ts");
+  const { vault } = await vaultWithKeys();
+  const password = generateBackupPassword();
+  await checkBackup(vault, await exportBackup(vault, scope, password), password, scope);
+});

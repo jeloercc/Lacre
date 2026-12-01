@@ -365,8 +365,13 @@ test("switchToChain passes other wallet errors on (for example, the user said no
 
 const CODE = "0x6080";
 
-function fakeRpc({ chainId = aevumTestnet.id, code = { [LACRE]: CODE, [TUSD8_ADDRESS]: CODE }, fail = false } = {}) {
+function fakeRpc({ chainId = aevumTestnet.id, code = { [LACRE]: CODE, [TUSD8_ADDRESS]: CODE }, fail = false, token = TUSD8_ADDRESS } = {}) {
   return {
+    async readContract({ address, functionName }) {
+      assert.equal(address, LACRE);
+      assert.equal(functionName, "token");
+      return token;
+    },
     async getChainId() {
       if (fail) throw new Error("fetch failed");
       return chainId;
@@ -410,4 +415,10 @@ test("startup check fails when the RPC cannot be reached", async () => {
   const result = await checkStartup(fakeRpc({ fail: true }), expected);
   assert.equal(result.ok, false);
   assert.match(result.problems.join(" "), /Could not reach/);
+});
+
+test("startup check fails when Lacre's token is not the configured tUSD8", async () => {
+  const result = await checkStartup(fakeRpc({ token: "0x4444444444444444444444444444444444444444" }), expected);
+  assert.equal(result.ok, false);
+  assert.match(result.problems.join(" "), /uses a different token/);
 });

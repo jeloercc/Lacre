@@ -4,7 +4,7 @@
 // real signing is exercised on `make fork` (anvil signs).
 import assert from "node:assert/strict";
 import { before, test } from "node:test";
-import { decodeFunctionData, domainSeparator, encodeAbiParameters, getAddress, keccak256, toHex } from "viem";
+import { decodeFunctionData, domainSeparator, encodeAbiParameters, encodeEventTopics, getAddress, keccak256, toHex } from "viem";
 import { aevumTestnet, lacreAbi, tusd8Domain, TUSD8_ADDRESS } from "@aevum-kit/aevum";
 import {
   generateEncryptionKeyPair,
@@ -73,6 +73,15 @@ async function sealedInvoice({ text = { description: "Design work", dueDate: "20
   return { id: computeInvoiceId(MERCHANT, salt), sealed };
 }
 
+/** An InvoicePaid log as Lacre emits it, ABI-encoded like a real receipt's. */
+function paidLog({ id, payer = PAYER, merchant = MERCHANT, amount = AMOUNT, address = LACRE }) {
+  return {
+    address,
+    topics: encodeEventTopics({ abi: lacreAbi, eventName: "InvoicePaid", args: { id, payer, merchant } }),
+    data: encodeAbiParameters([{ type: "uint96" }], [amount]),
+  };
+}
+
 function fakeChain(invoice, options = {}) {
   const merchantSerialized = serializePublicKey(merchantKeys.publicKey);
   const merchantKeyHash = registryKeyHash(merchantSerialized);
@@ -134,7 +143,8 @@ function fakeChain(invoice, options = {}) {
       return 1_000_000_000n;
     },
     async waitForTransactionReceipt({ hash }) {
-      return { transactionHash: hash, from: PAYER.toLowerCase(), to: LACRE, status: "success", blockNumber: 201n };
+      const logs = state.receiptLogs ?? [paidLog({ id: invoice.id })];
+      return { transactionHash: hash, from: PAYER.toLowerCase(), to: LACRE, status: "success", blockNumber: 201n, logs };
     },
   };
 }
@@ -211,6 +221,8 @@ test("preparePayment builds the EIP-3009 authorization from the chain: amount, L
   const plan = await preparePayment({ rpc, lacre: LACRE, token: TUSD8_ADDRESS, chainId: CHAIN_ID, record });
   assert.equal(plan.amount, AMOUNT);
   assert.equal(plan.recipient, LACRE);
+  assert.equal(plan.merchant, MERCHANT);
+  assert.equal(plan.createdBlock, 100n);
   assert.equal(plan.validBefore, NOW + AUTHORIZATION_SECONDS);
   assert.deepEqual(plan.typedData.domain, tusd8Domain(Number(CHAIN_ID), TUSD8_ADDRESS));
   assert.deepEqual(plan.typedData.message, {
@@ -336,4 +348,20 @@ test("an authorization close to expiry must be reviewed again", async () => {
 test("a payment that our RPC does not show as paid afterwards is reported, not assumed", async () => {
   const { rpc, plan } = await readyToPay();
   await assert.rejects(payWith(fakeWallet(), rpc, plan, async () => PAYER), isPay("PAYMENT_NOT_CONFIRMED"));
+});
+
+test("after paying, the receipt's InvoicePaid log must match what was shown", async () => {
+  const OTHER_MERCHANT = "0x15d34AAf54267DB7D7c367839AAf71A00a2C6A65";
+  for (const [label, logs] of [
+    ["another merchant", (id) => [paidLog({ id, merchant: OTHER_MERCHANT })]],
+    ["another amount", (id) => [paidLog({ id, amount: AMOUNT - 1n })]],
+    ["another contract", (id) => [paidLog({ id, address: OTHER_MERCHANT })]],
+    ["no InvoicePaid log", () => []],
+    ["two InvoicePaid logs", (id) => [paidLog({ id }), paidLog({ id })]],
+  ]) {
+    const { rpc, plan } = await readyToPay();
+    rpc.state.receiptLogs = logs(plan.invoiceId);
+    const wallet = fakeWallet({ onSend: () => (rpc.state.status = 2) });
+    await assert.rejects(payWith(wallet, rpc, plan, async () => PAYER), isPay("PAYMENT_MISMATCH"), label);
+  }
 });

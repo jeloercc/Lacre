@@ -187,6 +187,11 @@ export class Vault {
   readonly #live = new Set<Uint8Array>();
   /** Keys whose backup passed the re-import check in this page (not stored: a reload asks again). */
   readonly #backupVerified = new Set<string>();
+  /**
+   * Bumped by every lock(). An unlock or key use records it when it starts and refuses (LOCKED) if a lock
+   * happened meanwhile, so a lock during Argon2id, a passkey prompt or a decryption always wins.
+   */
+  #generation = 0;
 
   constructor(store: VaultStore, options: { readonly yieldToRender?: () => Promise<void> } = {}) {
     this.#store = store;
@@ -212,15 +217,17 @@ export class Vault {
 
   async createWithPassword(password: string, options: PasswordOptions = {}): Promise<void> {
     const params = options.params ?? ARGON2ID_FLOOR;
+    const generation = this.#generation;
     await this.#assertEmpty();
     const salt = crypto.getRandomValues(new Uint8Array(SALT_BYTES));
     const kdf: Kdf = { type: "argon2id", ...params, salt };
     const ikm = await this.#passwordSecret(password, salt, params, options.onWorking);
-    await this.#create(kdf, await deriveAesKey(ikm, salt, HKDF_INFO.password), undefined, NO_CREDENTIAL);
+    await this.#create(kdf, await deriveAesKey(ikm, salt, HKDF_INFO.password), undefined, NO_CREDENTIAL, generation);
   }
 
   async createWithPasskey(setup: PasskeySetup): Promise<void> {
     const [first, second] = setup.prfOutputs;
+    const generation = this.#generation;
     try {
       await this.#assertEmpty();
       if (first.length !== 32 || second.length !== 32) throw new VaultError("PRF_UNAVAILABLE");
@@ -228,7 +235,7 @@ export class Vault {
       const salt = crypto.getRandomValues(new Uint8Array(SALT_BYTES));
       const credentialIdHash = await sha256(setup.credentialId);
       const key = await deriveAesKey(first, salt, HKDF_INFO.prf);
-      await this.#create({ type: "prf", salt }, key, setup.credentialId.slice(), credentialIdHash);
+      await this.#create({ type: "prf", salt }, key, setup.credentialId.slice(), credentialIdHash, generation);
     } finally {
       first.fill(0);
       second.fill(0);
@@ -236,14 +243,16 @@ export class Vault {
   }
 
   async unlockWithPassword(password: string, options: Omit<PasswordOptions, "params"> = {}): Promise<void> {
+    const generation = this.#generation;
     const meta = await this.#meta();
     if (meta.kdf.type !== "argon2id") throw new VaultError("WRONG_METHOD");
     const ikm = await this.#passwordSecret(password, meta.kdf.salt, meta.kdf, options.onWorking);
     const key = await deriveAesKey(ikm, meta.kdf.salt, HKDF_INFO.password);
-    await this.#unlock(meta, key, NO_CREDENTIAL);
+    await this.#unlock(meta, key, NO_CREDENTIAL, generation);
   }
 
   async unlockWithPasskey(assertion: PasskeyAssertion): Promise<void> {
+    const generation = this.#generation;
     try {
       const meta = await this.#meta();
       if (meta.kdf.type !== "prf" || !meta.credentialId) throw new VaultError("WRONG_METHOD");
@@ -251,7 +260,7 @@ export class Vault {
       if (!userVerified(assertion.authenticatorData)) throw new VaultError("UV_MISSING");
       if (assertion.prfOutput.length !== 32) throw new VaultError("PRF_UNAVAILABLE");
       const key = await deriveAesKey(assertion.prfOutput, meta.kdf.salt, HKDF_INFO.prf);
-      await this.#unlock(meta, key, await sha256(meta.credentialId));
+      await this.#unlock(meta, key, await sha256(meta.credentialId), generation);
     } finally {
       assertion.prfOutput.fill(0);
     }
@@ -262,6 +271,7 @@ export class Vault {
     for (const secret of this.#live) secret.fill(0);
     this.#live.clear();
     this.#unlocked = undefined;
+    this.#generation++;
   }
 
   // ---------- keys ----------
@@ -321,12 +331,13 @@ export class Vault {
     options: { readonly activeVersion?: number } = {},
   ): Promise<T> {
     const unlocked = this.#requireUnlocked();
+    const generation = this.#generation;
     const record = await this.#readRecord(id);
     if (use === "decrypt" && record.algorithm !== "x-wing") throw new VaultError("WRONG_USE");
     if (use === "sign" && record.algorithm !== "ml-dsa-65") throw new VaultError("WRONG_USE");
     if (use === "decrypt" && record.keyVersion === 0) throw new VaultError("NOT_ACTIVE");
     if (use === "sign" && (record.keyVersion === 0 || record.keyVersion !== options.activeVersion)) throw new VaultError("NOT_ACTIVE");
-    const secret = await this.#decrypt(unlocked, record);
+    const secret = await this.#decrypt(unlocked, record, generation);
     this.#live.add(secret);
     try {
       return await fn({ algorithm: record.algorithm, use: "secret", bytes: secret } as SecretKey<"x-wing"> | SecretKey<"ml-dsa-65">);
@@ -342,6 +353,7 @@ export class Vault {
    */
   async confirmRegistration(id: string, published: PublishedKey): Promise<void> {
     const unlocked = this.#requireUnlocked();
+    const generation = this.#generation;
     const raw = await this.#store.getRecord(id);
     if (raw === undefined) throw new VaultError("NOT_FOUND");
     const record = parseRecord(raw);
@@ -354,7 +366,7 @@ export class Vault {
       published.account.toLowerCase() === record.account.toLowerCase() &&
       published.keyHash.toLowerCase() === record.publicKeyHash;
     if (!matches) throw new VaultError("REGISTRATION_MISMATCH");
-    const secret = await this.#decrypt(unlocked, record);
+    const secret = await this.#decrypt(unlocked, record, generation);
     this.#live.add(secret);
     try {
       const updated = { ...record, keyVersion: published.version };
@@ -421,8 +433,12 @@ export class Vault {
     return encodeAad(header);
   }
 
-  async #decrypt(unlocked: Unlocked, record: ParsedRecord): Promise<Uint8Array> {
+  async #decrypt(unlocked: Unlocked, record: ParsedRecord, generation: number): Promise<Uint8Array> {
     const secret = await unseal(unlocked.key, this.#aad("vault", unlocked, record), record.iv, record.ciphertext);
+    if (generation !== this.#generation) {
+      secret.fill(0);
+      throw new VaultError("LOCKED");
+    }
     if (secret.length !== SECRET_KEY_BYTES[record.algorithm]) {
       secret.fill(0);
       throw new VaultError("TAMPERED");
@@ -442,7 +458,13 @@ export class Vault {
     }
   }
 
-  async #create(kdf: Kdf, key: CryptoKey, credentialId: Uint8Array | undefined, credentialIdHash: Uint8Array): Promise<void> {
+  async #create(
+    kdf: Kdf,
+    key: CryptoKey,
+    credentialId: Uint8Array | undefined,
+    credentialIdHash: Uint8Array,
+    generation: number,
+  ): Promise<void> {
     const plaintext = new Uint8Array(VERIFIER_PLAINTEXT_BYTES);
     const verifier = await seal(key, verifierAad(kdf, credentialIdHash), plaintext);
     await this.#store.createMeta({
@@ -451,12 +473,15 @@ export class Vault {
       ...(credentialId ? { credentialId: toBase64Url(credentialId) } : {}),
       verifier: { iv: toBase64Url(verifier.iv), ciphertext: toBase64Url(verifier.ciphertext) },
     });
+    // The vault exists now either way; it just stays locked if a lock happened meanwhile.
+    if (generation !== this.#generation) throw new VaultError("LOCKED");
     this.#unlocked = { key, kdf, credentialIdHash };
   }
 
-  async #unlock(meta: Meta, key: CryptoKey, credentialIdHash: Uint8Array): Promise<void> {
+  async #unlock(meta: Meta, key: CryptoKey, credentialIdHash: Uint8Array, generation: number): Promise<void> {
     const plaintext = await unseal(key, verifierAad(meta.kdf, credentialIdHash), meta.verifier.iv, meta.verifier.ciphertext);
     plaintext.fill(0);
+    if (generation !== this.#generation) throw new VaultError("LOCKED");
     this.#unlocked = { key, kdf: meta.kdf, credentialIdHash };
   }
 }

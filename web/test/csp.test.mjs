@@ -115,3 +115,8 @@ test("nothing from the Playwright test wallet is in the shipped files", () => {
     assert.ok(!readFileSync(file).includes(TEST_WALLET_MARKER), `${file} contains test wallet code`);
   }
 });
+
+test("a build on Vercel runs the checked build", () => {
+  const committed = JSON.parse(readFileSync(VERCEL_JSON, "utf8"));
+  assert.equal(committed.buildCommand, "pnpm build");
+});

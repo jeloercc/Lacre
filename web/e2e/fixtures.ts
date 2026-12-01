@@ -139,25 +139,35 @@ export async function setUpKeys(page: Page, method: "passkey" | "password", down
     await page.getByRole("button", { name: "Protect with this password" }).click();
   }
   await page.getByRole("button", { name: "Create keys" }).click();
-  await saveAndCheckBackup(page, downloadDir);
+  await saveAndCheckBackup(page, downloadDir, method === "passkey" ? "generated" : "custom");
   await page.getByRole("button", { name: /^Register \d+ keys?$/ }).click();
   await expect(page.getByText(/Your keys are registered on/)).toBeVisible({ timeout: 120_000 });
 }
 
-/** Saves the backup file (a download), then selects it again and checks it. */
-export async function saveAndCheckBackup(page: Page, downloadDir: string): Promise<void> {
+/**
+ * Saves the backup file (a download), then selects it again and checks it. "generated" uses the default
+ * generated password (read from the screen and typed back); "custom" uses the user's own password.
+ */
+export async function saveAndCheckBackup(page: Page, downloadDir: string, mode: "generated" | "custom" = "custom"): Promise<void> {
   const section = page.locator("section", { has: page.getByRole("heading", { name: "2. Save your backup, then check it" }) });
-  const [saveForm, checkForm] = [section.locator("form").nth(0), section.locator("form").nth(1)];
-  await saveForm.getByLabel("Backup password", { exact: true }).fill(BACKUP_PASSWORD);
-  await saveForm.getByLabel("Repeat the backup password").fill(BACKUP_PASSWORD);
+  let password = BACKUP_PASSWORD;
   const downloadPromise = page.waitForEvent("download");
-  await saveForm.getByRole("button", { name: "Save backup file" }).click();
+  if (mode === "generated") {
+    password = (await section.locator(".generated-password").innerText()).trim();
+    expect(password).toMatch(/^[0-9A-HJKMNP-TV-Z]{4}(-[0-9A-HJKMNP-TV-Z]{4}){5}$/);
+    await section.getByRole("button", { name: "Save backup file" }).click();
+  } else {
+    await section.getByRole("button", { name: "Use my own password instead" }).click();
+    await section.getByLabel("Backup password (at least 15 characters)").fill(password);
+    await section.getByLabel("Repeat the backup password").fill(password);
+    await section.getByRole("button", { name: "Save backup file" }).click();
+  }
   const download = await downloadPromise;
   const file = join(downloadDir, download.suggestedFilename());
   await download.saveAs(file);
-  await checkForm.getByLabel("Select the backup file you saved").setInputFiles(file);
-  await checkForm.getByLabel("Backup password").fill(BACKUP_PASSWORD);
-  await checkForm.getByRole("button", { name: "Check backup" }).click();
+  await section.getByLabel("Select the backup file you saved").setInputFiles(file);
+  await section.getByLabel("Password of that backup").fill(password);
+  await section.getByRole("button", { name: "Check backup" }).click();
   // A passed check moves the screen to the register step (the backup section, and its message, unmount).
   await expect(page.getByRole("button", { name: /^Register \d+ keys?$/ })).toBeVisible({ timeout: 60_000 });
 }

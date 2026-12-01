@@ -8,8 +8,10 @@ import {
   MAX_AMOUNT,
   invoiceId,
   parseEncryptionPublicKey,
+  parseSigningPublicKey,
   randomSalt,
   seal,
+  verifyInvoiceSignature,
   type PublicKey,
   type SecretKey,
 } from "@lacre/crypto";
@@ -31,6 +33,7 @@ export type MerchantErrorCode =
   | "MERCHANT_NO_KEY"
   | "MERCHANT_KEY_REVOKED"
   | "MERCHANT_KEY_MISSING"
+  | "SIGNATURE_CHECK_FAILED"
   | "INVOICE_MISMATCH";
 
 const MESSAGES: Readonly<Record<MerchantErrorCode, string>> = {
@@ -46,6 +49,8 @@ const MESSAGES: Readonly<Record<MerchantErrorCode, string>> = {
   MERCHANT_NO_KEY: "Register your signing key on the Keys page first.",
   MERCHANT_KEY_REVOKED: "Your active signing key is revoked. Register a new one on the Keys page.",
   MERCHANT_KEY_MISSING: "Your registered signing key is not in this browser. Restore your backup on the Keys page.",
+  SIGNATURE_CHECK_FAILED:
+    "The invoice signature did not check out against your registered key (your keys may have locked while signing). Nothing was sent. Try again.",
   INVOICE_MISMATCH: "The invoice on the network does not match what was sent. No link was created.",
 };
 
@@ -136,7 +141,7 @@ async function merchantSigningKey(
   vault: Vault,
   chainId: bigint,
   merchant: Address,
-): Promise<{ id: string; version: number }> {
+): Promise<{ id: string; version: number; publicKey: PublicKey<"ml-dsa-65"> }> {
   const kind = LACRE_KEY_KIND.signing;
   const read = { address: lacre, abi: lacreAbi } as const;
   const [active, revoked] = await client.readContract({ ...read, functionName: "activeKey", args: [merchant, kind] });
@@ -147,7 +152,7 @@ async function merchantSigningKey(
     (k) => k.algorithm === "ml-dsa-65" && k.keyVersion === active && k.publicKeyHash === stored.keyHash.toLowerCase(),
   );
   if (!key) throw new MerchantError("MERCHANT_KEY_MISSING");
-  return { id: key.id, version: active };
+  return { id: key.id, version: active, publicKey: parseSigningPublicKey(key.publicKey, stored.keyHash) };
 }
 
 export interface CreateInvoiceDeps {
@@ -197,6 +202,22 @@ export async function createInvoice(deps: CreateInvoiceDeps): Promise<CreatedInv
   );
   const id = invoiceId(merchant, salt);
   if (id !== sealed.invoiceId) throw new MerchantError("INVOICE_MISMATCH");
+  // Security review 3: never publish a signature the payer would refuse (a key zeroed mid-signature by a
+  // lock, or a vault secret that doesn't belong to the registered public key).
+  try {
+    await verifyInvoiceSignature({
+      chainId,
+      contract: lacre,
+      invoiceId: id,
+      payer: draft.payer,
+      amount: draft.amount,
+      ciphertextHash: sealed.ciphertextHash,
+      signature: sealed.signature,
+      merchantSigningKey: signing.publicKey,
+    });
+  } catch {
+    throw new MerchantError("SIGNATURE_CHECK_FAILED");
+  }
 
   const receipt = await send({
     to: lacre,

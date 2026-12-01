@@ -298,3 +298,4 @@ textarea.field { font-family: var(--font-body); resize: vertical; }
 /* ---------- receipts ---------- */
 progress { width: 100%; height: 8px; accent-color: var(--accent); }
 .plain-list li.row-between { list-style: none; margin-left: -18px; }
+.generated-password { font-size: 18px; letter-spacing: 0.06em; padding: 10px 12px; border: 1px solid var(--line-strong); border-radius: var(--radius-sm); background: var(--bg); overflow-wrap: anywhere; }

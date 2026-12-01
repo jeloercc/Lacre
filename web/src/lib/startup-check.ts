@@ -1,11 +1,13 @@
 // Startup check (addition B): before the app enables any action, the RPC must answer as the app's chain
 // and there must be contract code at the Lacre and tUSD8 addresses. Otherwise every action stays disabled.
-import type { Address, Chain, Hex } from "viem";
+import { isAddressEqual, type Address, type Chain, type Hex, type PublicClient } from "viem";
+import { lacreAbi } from "@aevum-kit/aevum";
 
-/** The two RPC reads the check needs (a viem PublicClient has both). */
+/** The RPC reads the check needs (a viem PublicClient has them all). */
 export interface StartupClient {
   getChainId(): Promise<number>;
   getCode(args: { address: Address }): Promise<Hex | undefined>;
+  readContract: PublicClient["readContract"];
 }
 
 export interface StartupExpectations {
@@ -38,9 +40,12 @@ export async function checkStartup(client: StartupClient, expected: StartupExpec
       lacre ? client.getCode({ address: lacre }) : Promise.resolve(undefined),
       client.getCode({ address: token }),
     ]);
+    // Security review 8: the deployed Lacre must use the configured tUSD8.
+    const lacreToken = lacre && hasCode(lacreCode) ? await client.readContract({ address: lacre, abi: lacreAbi, functionName: "token" }) : undefined;
     const problems = [
       ...(lacre ? [] : [`The Lacre contract address is not configured for ${chain.name}.`]),
       ...(lacre && !hasCode(lacreCode) ? [`No Lacre contract at ${lacre} on ${chain.name}.`] : []),
+      ...(lacreToken && !isAddressEqual(lacreToken, token) ? [`The Lacre contract uses a different token (${lacreToken}), not tUSD8 at ${token}.`] : []),
       ...(hasCode(tokenCode) ? [] : [`No tUSD8 contract at ${token} on ${chain.name}.`]),
     ];
     return { ok: problems.length === 0, problems };
