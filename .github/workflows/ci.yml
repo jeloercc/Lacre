@@ -5,6 +5,10 @@ on:
     branches: [main]
   pull_request:
 
+# Least privilege for the GITHUB_TOKEN: these jobs only read the repository.
+permissions:
+  contents: read
+
 jobs:
   contracts:
     runs-on: ubuntu-latest
@@ -27,9 +31,13 @@ jobs:
       - name: Unit tests
         run: cd contracts && forge test --no-match-path 'test/fork/*' -vv
       - name: Fork tests (real tUSD8 on Aevum)
-        # Uses the public RPC; skip with a failing network rather than block the PR.
+        id: fork-tests
+        # Uses the public RPC; a failing network shouldn't block the PR, but a failure is never silent.
         continue-on-error: true
         run: cd contracts && forge test --match-path 'test/fork/*' --fork-url https://rpc-test.qday.info -vv
+      - name: Warn if the fork tests failed
+        if: steps.fork-tests.outcome == 'failure'
+        run: echo "::warning title=Fork tests failed::The tests against the real tUSD8 on Aevum failed. Check whether it is the network or a regression."
 
   web:
     runs-on: ubuntu-latest
