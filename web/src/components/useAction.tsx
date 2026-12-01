@@ -4,6 +4,7 @@
 // Error text comes only from the app's own error classes and WalletError (fixed messages) or a generic fallback, so
 // nothing secret or wallet-supplied reaches the screen.
 import { useCallback, useState } from "react";
+import { ControlError } from "@/lib/control/errors";
 import { MerchantError } from "@/lib/invoice/merchant";
 import { PayError } from "@/lib/invoice/pay";
 import { InvoiceTextError } from "@/lib/invoice/text";
@@ -23,7 +24,7 @@ export interface Action extends ActionState {
 }
 
 export function errorMessage(error: unknown): string {
-  if (error instanceof VaultError || error instanceof MerchantError || error instanceof PayError || error instanceof InvoiceTextError) return error.message;
+  if (error instanceof VaultError || error instanceof ControlError || error instanceof MerchantError || error instanceof PayError || error instanceof InvoiceTextError) return error.message;
   return walletErrorMessage(error);
 }
 

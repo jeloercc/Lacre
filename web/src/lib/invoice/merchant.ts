@@ -2,7 +2,7 @@
 // payer's active X-Wing key checked against the registry and its event on our RPC, a confirmation draft
 // that is exactly what the payer will see, and an invoice whose id is recomputed and checked against the
 // InvoiceCreated event on our RPC before the /pay link is shown.
-import { bytesToHex, encodeFunctionData, formatUnits, getAddress, type Address, type Hex, type PublicClient } from "viem";
+import { bytesToHex, encodeFunctionData, formatUnits, type Address, type Hex, type PublicClient } from "viem";
 import { LACRE_KEY_KIND, TUSD8_DECIMALS, lacreAbi, readLacreInvoice, readLacreKey } from "@aevum-kit/aevum";
 import {
   MAX_AMOUNT,
@@ -13,6 +13,7 @@ import {
   type PublicKey,
   type SecretKey,
 } from "@lacre/crypto";
+import { parseStrictAddress } from "../format.ts";
 import { keysForScope } from "../keys/flow.ts";
 import type { Vault } from "../vault/vault.ts";
 import { decodeInvoiceText, encodeInvoiceText, type InvoiceText } from "./text.ts";
@@ -61,17 +62,15 @@ export class MerchantError extends Error {
 type RegistryClient = Pick<PublicClient, "readContract" | "getContractEvents">;
 
 const UNIT = 10n ** BigInt(TUSD8_DECIMALS);
-const ZERO_ADDRESS = "0x0000000000000000000000000000000000000000";
 const MAX_INTEGER_DIGITS = 40;
 const sameAddress = (a: string, b: string): boolean => a.toLowerCase() === b.toLowerCase();
 
 /** Addition 1: exactly 0x + 40 hex, in its EIP-55 checksummed form (all-lowercase is refused too). */
 export function parsePayer(text: string, merchant: Address): Address {
-  const value = text.trim();
-  if (!/^0x[0-9a-fA-F]{40}$/.test(value) || value === ZERO_ADDRESS) throw new MerchantError("PAYER_INVALID");
-  if (getAddress(value) !== value) throw new MerchantError("PAYER_CHECKSUM");
-  if (sameAddress(value, merchant)) throw new MerchantError("PAYER_IS_MERCHANT");
-  return value as Address;
+  const parsed = parseStrictAddress(text);
+  if (!parsed.ok) throw new MerchantError(parsed.reason === "checksum" ? "PAYER_CHECKSUM" : "PAYER_INVALID");
+  if (sameAddress(parsed.address, merchant)) throw new MerchantError("PAYER_IS_MERCHANT");
+  return parsed.address;
 }
 
 /** Addition 2: decimal text → integer units with tUSD8's 6 decimals, never through floating point. */

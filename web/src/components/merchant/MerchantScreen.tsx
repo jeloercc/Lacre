@@ -8,6 +8,7 @@ import { useState, type FormEvent } from "react";
 import type { Address } from "viem";
 import { createInvoice, formatAmount, prepareDraft, type CreatedInvoice, type InvoiceDraft } from "@/lib/invoice/merchant";
 import { DESCRIPTION_MAX_CODE_POINTS } from "@/lib/invoice/text";
+import { groupedAddress } from "@/lib/format";
 import { appNetwork, appRpc } from "@/lib/network";
 import { sendLegacyTransaction } from "@/lib/wallet/guarded";
 import { UnlockVault } from "../keys/VaultSetup";
@@ -16,10 +17,6 @@ import { ActionStatus, errorMessage, useAction } from "../useAction";
 import { useVault } from "../VaultProvider";
 import { useWallet } from "../WalletProvider";
 
-/** `0x 3C44 CdDd B6a9 …`: the full address in groups of four, to check it character by character. */
-function grouped(address: Address): string {
-  return `0x ${address.slice(2).replace(/(.{4})/g, "$1 ").trim()}`;
-}
 
 function DraftForm({ merchant, onReview }: { merchant: Address; onReview: (draft: InvoiceDraft) => void }) {
   const [error, setError] = useState<string>();
@@ -124,7 +121,7 @@ function Review({ draft, merchant, lacre, onEdit, onCreated }: ReviewProps) {
         <dd>
           <span className="mono">{draft.payer}</span>
           <br />
-          <span className="mono fine">{grouped(draft.payer)}</span>
+          <span className="mono fine">{groupedAddress(draft.payer)}</span>
         </dd>
         <dt>Amount</dt>
         <dd>{`${formatAmount(draft.amount)} tUSD8`}</dd>

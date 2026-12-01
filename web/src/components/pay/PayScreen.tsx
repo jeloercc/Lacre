@@ -10,6 +10,7 @@ import { useEffect, useState, type ReactNode } from "react";
 import type { Address, Hex } from "viem";
 import { formatAmount } from "@/lib/invoice/merchant";
 import { openInvoice, parseInvoiceIdParam, payInvoice, preparePayment, type OpenedInvoice, type PaymentPlan } from "@/lib/invoice/pay";
+import { formatTimestamp, groupedAddress } from "@/lib/format";
 import { appNetwork, appRpc } from "@/lib/network";
 import { UnlockVault } from "../keys/VaultSetup";
 import { useNetworkStatus } from "../NetworkStatus";
@@ -19,16 +20,7 @@ import { useWallet } from "../WalletProvider";
 
 const STATUS_LABEL: Readonly<Record<number, string>> = { 1: "Open", 2: "Paid", 3: "Cancelled" };
 
-/** The full address in groups of four, to compare character by character. */
-function grouped(address: Address): string {
-  return `0x ${address.slice(2).replace(/(.{4})/g, "$1 ").trim()}`;
-}
 
-/** Chain time as local time and UTC, so it can be matched with any wallet prompt. */
-function validUntil(seconds: bigint): string {
-  const date = new Date(Number(seconds) * 1000);
-  return `${date.toLocaleString()} (${date.toISOString().replace("T", " ").slice(0, 19)} UTC)`;
-}
 
 function Notice({ tone = "warn", children }: { tone?: "warn" | "bad" | "good"; children: ReactNode }) {
   return (
@@ -56,7 +48,7 @@ function InvoiceDetails({ opened }: { opened: OpenedInvoice }) {
           <dd>
             <span className="mono">{record.merchant}</span>
             <br />
-            <span className="mono fine">{grouped(record.merchant)}</span>
+            <span className="mono fine">{groupedAddress(record.merchant)}</span>
           </dd>
         </dl>
         <p className="fine">
@@ -130,10 +122,10 @@ function PaySection({ opened, lacre, onPaid }: { opened: OpenedInvoice; lacre: A
         <dd>
           <span className="mono">{plan.recipient}</span>
           <br />
-          <span className="mono fine">{grouped(plan.recipient)}</span>
+          <span className="mono fine">{groupedAddress(plan.recipient)}</span>
         </dd>
         <dt>Valid until</dt>
-        <dd>{validUntil(plan.validBefore)}</dd>
+        <dd>{formatTimestamp(plan.validBefore)}</dd>
         <dt>Token contract</dt>
         <dd className="mono">{plan.token}</dd>
       </dl>
