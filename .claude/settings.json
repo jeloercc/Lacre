@@ -1,4 +1,6 @@
 {
+  "crossSessionInbound": "refuse",
+  "disableRemoteControl": true,
   "permissions": {
     "allow": [
       "Bash(make install)",
