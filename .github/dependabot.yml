@@ -1,0 +1,9 @@
+# Proposes updates to the GitHub Actions pinned by commit SHA in .github/workflows.
+# Its pull requests are never auto-merged: there is no auto-merge workflow, and each one waits for review.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 5
