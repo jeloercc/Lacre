@@ -41,6 +41,10 @@ Approved by the user on 2026-11-30. `docs/context/decisions.md` stays authoritat
 - **Chrome test authenticator:** the DevTools protocol's `WebAuthn.VirtualAuthenticatorOptions` has `hasPrf` ("If set to true, the authenticator will support the prf extension"), not marked experimental (`ChromeDevTools/devtools-protocol`, `json/browser_protocol.json`). The Playwright test can cover both the PRF path and the password path.
 - **Secret keys as bytes (C):** in `@pqc-sdk/core` 0.12.0 a key is a plain object `{ algorithm, use, bytes: Uint8Array }`. `generate` returns that object; `sign` and `decrypt` call `requireKey`, which checks only the shape (`isBytes`), kind, use and length, and then use `key.bytes` directly. So the vault encrypts `secretKey.bytes` and rebuilds `{ algorithm, use: 'secret', bytes }`; `pqc.keys.serialize` is never called on a secret key. Limit: noble may make internal copies during a call that the app can't zero.
 
+## Deploy note: same toolchain as the local build
+
+The Vercel build must use the same Node and pnpm versions as the local build (Node 26.13, pnpm 10.8.1, see `CLAUDE.local.md` and `packageManager` in `package.json`). The inline scripts the CSP hashes depend on the toolchain: on 2026-12-01 the CI `web` job on Node 22 produced different inline scripts from Node 26 and failed the `vercel.json` check, while the `packages` job on Node 26 matched. Because `pnpm build` runs `node ../tools/csp-headers.mjs --check`, any mismatch fails the deploy instead of shipping pages whose scripts the CSP blocks.
+
 ## The 4 screens
 
 1. **Keys (`/keys`):** generate X-Wing and ML-DSA-65 pairs in the browser; lock them with passkey PRF (checked at creation, then two `get()` calls must return identical output) or a password; mandatory backup file (Argon2id + AES-256-GCM), re-selected and decrypted before "Register on-chain" unlocks; `publishKey`; note J.
