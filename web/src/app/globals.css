@@ -282,3 +282,10 @@ dl.faq dd { margin: 0; color: var(--text-2); line-height: 1.65; }
 .stack-tight { display: flex; flex-direction: column; gap: 6px; }
 .plain-list { margin: 0; padding-left: 18px; }
 .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
+
+/* ---------- forms and the Keys screen ---------- */
+.field-label { display: flex; flex-direction: column; gap: 6px; font-size: 14px; color: var(--text-2); }
+.form-error { font-size: 14px; color: var(--bad); }
+.row-between { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; }
+details.card > summary { cursor: pointer; font-weight: 600; }
+.restore-form { margin-top: 14px; }

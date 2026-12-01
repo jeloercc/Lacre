@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import type { ReactNode } from "react";
 import { Header } from "@/components/Header";
 import { NetworkBanner, NetworkStatusProvider } from "@/components/NetworkStatus";
+import { VaultProvider } from "@/components/VaultProvider";
 import { WalletProvider } from "@/components/WalletProvider";
 import "./globals.css";
 
@@ -17,9 +18,11 @@ export default function RootLayout({ children }: { children: ReactNode }) {
       <body>
         <NetworkStatusProvider>
           <WalletProvider>
-            <Header />
-            <NetworkBanner />
-            {children}
+            <VaultProvider>
+              <Header />
+              <NetworkBanner />
+              {children}
+            </VaultProvider>
           </WalletProvider>
         </NetworkStatusProvider>
       </body>

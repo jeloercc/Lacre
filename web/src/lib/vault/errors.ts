@@ -23,6 +23,7 @@ export type VaultErrorCode =
   | "NOT_ACTIVE"
   | "REGISTRATION_MISMATCH"
   | "REGISTRATION_NOT_FOUND"
+  | "BACKUP_REQUIRED"
   | "BACKUP_INVALID"
   | "BACKUP_MISMATCH";
 
@@ -48,6 +49,7 @@ const MESSAGES: Readonly<Record<VaultErrorCode, string>> = {
   NOT_ACTIVE: "That key version is not the active, registered one.",
   REGISTRATION_MISMATCH: "The on-chain registration does not match this key.",
   REGISTRATION_NOT_FOUND: "The key registration was not found on the network.",
+  BACKUP_REQUIRED: "Save your backup file and check it before registering these keys.",
   BACKUP_INVALID: "This is not a valid Lacre backup file.",
   BACKUP_MISMATCH: "This backup does not contain the keys in this browser.",
 };
