@@ -8,7 +8,7 @@
     "dev": "next dev",
     "build": "next build && node ../tools/csp-headers.mjs --check",
     "csp": "next build && node ../tools/csp-headers.mjs",
-    "test": "next build && node --test 'test/**/*.test.mjs'",
+    "test": "next build && node --test --test-concurrency=1 'test/**/*.test.mjs'",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
