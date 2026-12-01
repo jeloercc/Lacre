@@ -154,3 +154,35 @@ test("findRegisteredVersion returns undefined for a key that was never published
 test("backup file names carry a short account and the date, nothing else", () => {
   assert.equal(backupFileName(ACCOUNT, new Date("2026-12-01T10:00:00Z")), "lacre-backup-0x7099-79C8-2026-12-01.json");
 });
+
+test("a stale copy of a key that another tab already registered is refused before anything is sent", async () => {
+  const vault = await unlockedVault();
+  const chain = fakeChain();
+  await generateKeys(vault, scope);
+  await checkBackup(vault, await exportBackup(vault, scope, BACKUP_PASSWORD), BACKUP_PASSWORD, scope);
+  const stale = keysForScope(await vault.listKeys(), scope);
+  // "Another tab" registers both keys; this tab still holds the version-0 copies.
+  for (const key of stale) await registerKey({ ...depsFor(vault, chain), key });
+  const sentBefore = chain.sent.length;
+  for (const key of stale) await assert.rejects(registerKey({ ...depsFor(vault, chain), key }), isCode("CONFLICT"));
+  assert.equal(chain.sent.length, sentBefore, "no second publishKey");
+});
+
+test("a key the registry already shows as this account's active key is adopted, not published again", async () => {
+  const vault = await unlockedVault();
+  const chain = fakeChain();
+  await generateKeys(vault, scope);
+  const backup = await exportBackup(vault, scope, BACKUP_PASSWORD);
+  await checkBackup(vault, backup, BACKUP_PASSWORD, scope);
+  for (const key of keysForScope(await vault.listKeys(), scope)) await registerKey({ ...depsFor(vault, chain), key });
+  // The same backup restored on another device: version 0 there, already registered on-chain.
+  const other = await unlockedVault();
+  await importBackup(other, backup, BACKUP_PASSWORD);
+  await checkBackup(other, backup, BACKUP_PASSWORD, scope);
+  const sentBefore = chain.sent.length;
+  for (const key of keysForScope(await other.listKeys(), scope)) {
+    assert.equal(await registerKey({ ...depsFor(other, chain), key }), 1);
+  }
+  assert.equal(chain.sent.length, sentBefore, "nothing was published");
+  assert.deepEqual(keysForScope(await other.listKeys(), scope).map((k) => k.keyVersion), [1, 1]);
+});

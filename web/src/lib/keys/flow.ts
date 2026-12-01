@@ -50,19 +50,39 @@ export interface RegisterDeps {
   readonly vault: Vault;
   /** Sends through the guarded wallet and returns the receipt read on the app's RPC. */
   readonly send: (tx: { to: Address; data: Hex }) => Promise<{ readonly blockNumber: bigint }>;
-  readonly rpc: Pick<PublicClient, "getContractEvents">;
+  readonly rpc: Pick<PublicClient, "getContractEvents" | "readContract">;
   readonly lacre: Address;
   /** The connected account: the registry keys the record by msg.sender. */
   readonly sender: Address;
   readonly key: KeyInfo;
 }
 
-/** Publishes one version-0 key, then re-encrypts it in the vault with the version from its KeyPublished event. */
+/**
+ * Publishes one version-0 key, then re-encrypts it in the vault with the version from its KeyPublished
+ * event. Right before sending it re-reads the vault (another tab may have registered the key already:
+ * CONFLICT, nothing sent) and the registry (if this account's active key of that kind already has this
+ * public key, e.g. the same backup restored on another device, that version is adopted, nothing sent).
+ */
 export async function registerKey({ vault, send, rpc, lacre, sender, key }: RegisterDeps): Promise<number> {
   if (!vault.canRegister(key.id)) throw new VaultError("BACKUP_REQUIRED");
   if (key.keyVersion !== 0 || !sameAddress(sender, key.account) || !sameAddress(lacre, key.contract)) {
     throw new VaultError("REGISTRATION_MISMATCH");
   }
+  const current = (await vault.listKeys()).find((k) => k.id === key.id);
+  if (!current) throw new VaultError("NOT_FOUND");
+  if (current.keyVersion !== 0) throw new VaultError("CONFLICT");
+
+  const kind = KIND[key.algorithm];
+  const read = { address: lacre, abi: lacreAbi } as const;
+  const [active] = await rpc.readContract({ ...read, functionName: "activeKey", args: [key.account, kind] });
+  if (active > 0) {
+    const stored = await rpc.readContract({ ...read, functionName: "keyVersion", args: [key.account, kind, active] });
+    if (stored.keyHash.toLowerCase() === key.publicKeyHash.toLowerCase()) {
+      await vault.confirmRegistration(key.id, { account: key.account, algorithm: key.algorithm, keyHash: key.publicKeyHash, version: active });
+      return active;
+    }
+  }
+
   const receipt = await send(publishKeyRequest(lacre, key));
   const published = await findPublishedKey(rpc, lacre, {
     account: key.account,

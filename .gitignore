@@ -19,3 +19,8 @@ contracts/broadcast/
 
 # local Claude Code notes
 CLAUDE.local.md
+
+# Playwright run (web/e2e)
+web/e2e/.state.json
+web/test-results/
+web/playwright-report/
