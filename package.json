@@ -6,7 +6,7 @@
   "license": "MIT",
   "packageManager": "pnpm@10.8.1",
   "engines": {
-    "node": ">=22"
+    "node": "26.x"
   },
   "scripts": {
     "dev": "pnpm --filter web dev",
