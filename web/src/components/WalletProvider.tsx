@@ -6,7 +6,7 @@
 // text and wallet icons are never rendered (addition E).
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
 import type { Address } from "viem";
-import { defaultNetwork } from "@/lib/env";
+import { appNetwork, appRpc } from "@/lib/network";
 import { discoverWallets, type DiscoveredWallet } from "@/lib/wallet/eip6963";
 import { WalletError, connectWallet, readWalletChainId, switchToChain, type WalletSession } from "@/lib/wallet/guarded";
 
@@ -32,7 +32,7 @@ export interface WalletState {
 }
 
 const USER_REJECTED = 4001;
-const chain = defaultNetwork.chain;
+const chain = appNetwork.chain;
 
 /** A plain-language message. Wallet error texts are untrusted and can be long, so they are not shown. */
 export function walletErrorMessage(error: unknown): string {
@@ -125,7 +125,7 @@ export function WalletProvider({ children }: { children: ReactNode }) {
       connect,
       disconnect,
       switchChain,
-      session: () => (connection ? { provider: connection.wallet.provider, account: connection.account, chain } : undefined),
+      session: () => (connection ? { provider: connection.wallet.provider, account: connection.account, chain, rpc: appRpc } : undefined),
     }),
     [wallets, connection, busy, error, connect, disconnect, switchChain],
   );

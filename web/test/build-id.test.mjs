@@ -24,12 +24,24 @@ function snapshot(dir, prefix = "") {
     });
 }
 
-test("two builds of the same tree produce identical web/out", () => {
+test("two builds of the same tree produce identical web/out, whatever network values the environment holds", () => {
   const first = snapshot(outDir);
+  // The second build gets the old .env variables and the dev-only fork ones: a production build must
+  // ignore all of them, so its output is byte-for-byte the first build's.
+  const fork = "0xb7Ba066121506659413584e81364BAE7644efFB7";
   execFileSync("pnpm", ["exec", "next", "build"], {
     cwd: webDir,
     stdio: "ignore",
-    env: { ...process.env, NEXT_TELEMETRY_DISABLED: "1" },
+    env: {
+      ...process.env,
+      NEXT_TELEMETRY_DISABLED: "1",
+      LACRE_BUILD: "production",
+      LACRE_FORK_LACRE: fork,
+      LACRE_FORK_DEPLOY_BLOCK: "12",
+      NEXT_PUBLIC_NETWORKS: "fork",
+      NEXT_PUBLIC_LACRE_AEVUM: fork,
+      NEXT_PUBLIC_LACRE_FORK: fork,
+    },
   });
   assert.deepEqual(snapshot(outDir), first);
 });

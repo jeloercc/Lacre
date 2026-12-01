@@ -6,6 +6,9 @@
 //
 //   node tools/csp-headers.mjs           # regenerate web/vercel.json from web/out (after `next build`)
 //   node tools/csp-headers.mjs --check   # exit 1 if web/vercel.json is stale (part of `pnpm build`)
+//
+// Both refuse an export that references a local RPC: vercel.json is for the production build only,
+// and a dev or test build (web/build-env.ts) may point the app at the local fork.
 import { createHash } from "node:crypto";
 import { existsSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
@@ -30,6 +33,20 @@ export function htmlFiles(dir) {
       return name.endsWith(".html") ? [path] : [];
     })
     .sort();
+}
+
+// A local RPC URL (the fork, anvil, a dev server). Not the bare word: URL-parsing library code says "localhost".
+const LOCAL_RPC = /https?:\/\/(localhost|127\.\d{1,3}\.\d{1,3}\.\d{1,3}|0\.0\.0\.0|\[::1\])(?![\w.-])/;
+
+/** Files under `dir` (relative paths, sorted) that reference a local RPC URL. */
+export function localRpcReferences(dir, prefix = "") {
+  return readdirSync(dir)
+    .sort()
+    .flatMap((name) => {
+      const path = join(dir, name);
+      if (statSync(path).isDirectory()) return localRpcReferences(path, `${prefix}${name}/`);
+      return LOCAL_RPC.test(readFileSync(path, "latin1")) ? [`${prefix}${name}`] : [];
+    });
 }
 
 const sha256 = (text) => `'sha256-${createHash("sha256").update(text, "utf8").digest("base64")}'`;
@@ -97,6 +114,11 @@ export function vercelConfig(outDir = OUT_DIR) {
 }
 
 function main() {
+  const local = localRpcReferences(OUT_DIR);
+  if (local.length > 0) {
+    console.error(`web/out references a local RPC (${local.join(", ")}): not a production build. Run \`pnpm --filter web build\`.`);
+    process.exit(1);
+  }
   const generated = vercelConfig();
   if (process.argv.includes("--check")) {
     const committed = existsSync(VERCEL_JSON) ? readFileSync(VERCEL_JSON, "utf8") : "";

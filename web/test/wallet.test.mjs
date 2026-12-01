@@ -1,6 +1,7 @@
 // The wallet layer (additions A, B and E of docs/plans/step-6-web.md), against fake EIP-1193 providers.
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { WaitForTransactionReceiptTimeoutError } from "viem";
 import { aevumFork, aevumTestnet, TUSD8_ADDRESS } from "@aevum-kit/aevum";
 import { discoverWallets, walletName } from "../src/lib/wallet/eip6963.ts";
 import {
@@ -54,7 +55,22 @@ function fakeProvider({ chainId = aevumTestnet.id, accounts = [ACCOUNT], overrid
 }
 
 const methods = (provider) => provider.calls.map((c) => c.method);
-const session = (provider, chain = aevumTestnet) => ({ provider, account: ACCOUNT, chain });
+const TX_HASH = `0x${"aa".repeat(32)}`;
+const okReceipt = { transactionHash: TX_HASH, from: ACCOUNT.toLowerCase(), to: LACRE, status: "success", blockNumber: 7n };
+
+/** The app's own RPC (not the wallet's): answers receipts and records what it was asked. */
+function fakeAppRpc(answer = () => okReceipt) {
+  const asked = [];
+  return {
+    asked,
+    async waitForTransactionReceipt(args) {
+      asked.push(args);
+      return answer(args);
+    },
+  };
+}
+
+const session = (provider, chain = aevumTestnet, rpc = fakeAppRpc()) => ({ provider, account: ACCOUNT, chain, rpc });
 const typedData = {
   domain: { name: "tUSD8", version: "2", chainId: aevumTestnet.id, verifyingContract: TUSD8_ADDRESS },
   types: { Ping: [{ name: "value", type: "uint256" }] },
@@ -205,18 +221,17 @@ test("refuses a malformed eth_chainId answer", async () => {
   }
 });
 
-test("sends transactions as legacy (type 0) and only on the app's chain", async () => {
+test("sends legacy (type 0) transactions with an explicit chainId and gasPrice, only on the app's chain", async () => {
   const right = fakeProvider();
-  const hash = await sendLegacyTransaction(session(right), { to: LACRE, data: "0x1234" });
-  assert.equal(hash, `0x${"aa".repeat(32)}`);
-  const sent = right.calls.find((c) => c.method === "eth_sendTransaction").params[0];
-  assert.equal(sent.type, "0x0");
-  assert.equal(sent.from.toLowerCase(), ACCOUNT.toLowerCase());
-  assert.equal(sent.to, LACRE);
-  assert.equal(sent.data, "0x1234");
-  assert.equal(sent.gasPrice, "0x3b9aca00", "legacy transactions carry the gas price explicitly");
-  assert.equal(sent.maxFeePerGas, undefined);
-  assert.equal(sent.maxPriorityFeePerGas, undefined);
+  await sendLegacyTransaction(session(right), { to: LACRE, data: "0x1234" });
+  const sent = right.calls.find((c) => c.method === "eth_sendTransaction").params;
+  assert.deepEqual(sent, [
+    { from: ACCOUNT, to: LACRE, data: "0x1234", gasPrice: "0x3b9aca00", chainId: "0xabe5", type: "0x0" },
+  ]);
+
+  const withValue = fakeProvider();
+  await sendLegacyTransaction(session(withValue), { to: LACRE, data: "0x", value: 255n });
+  assert.equal(withValue.calls.find((c) => c.method === "eth_sendTransaction").params[0].value, "0xff");
 
   const wrong = fakeProvider({ chainId: 1 });
   await rejectsWith(sendLegacyTransaction(session(wrong), { to: LACRE, data: "0x" }), "WRONG_CHAIN");
@@ -227,6 +242,65 @@ test("refuses a malformed eth_gasPrice answer", async () => {
   const provider = fakeProvider({ overrides: { eth_gasPrice: () => 12 } });
   await rejectsWith(sendLegacyTransaction(session(provider), { to: LACRE, data: "0x" }), "BAD_RESPONSE");
   assert.ok(!methods(provider).includes("eth_sendTransaction"));
+});
+
+test("waits for the receipt on the app's RPC, not the wallet's, and returns it", async () => {
+  const provider = fakeProvider();
+  const rpc = fakeAppRpc();
+  const submitted = [];
+  const receipt = await sendLegacyTransaction(session(provider, aevumTestnet, rpc), { to: LACRE, data: "0x" }, {
+    onSubmitted: (hash) => submitted.push(hash),
+  });
+  assert.equal(receipt, okReceipt);
+  assert.deepEqual(submitted, [TX_HASH]);
+  assert.equal(rpc.asked.length, 1);
+  assert.equal(rpc.asked[0].hash, TX_HASH);
+  assert.ok(rpc.asked[0].timeout > 0);
+  assert.ok(!methods(provider).includes("eth_getTransactionReceipt"), "the wallet is not asked for the receipt");
+});
+
+test("refuses a malformed transaction hash from the wallet before asking the RPC", async () => {
+  const provider = fakeProvider({ overrides: { eth_sendTransaction: () => "0x1234" } });
+  const rpc = fakeAppRpc();
+  await rejectsWith(sendLegacyTransaction(session(provider, aevumTestnet, rpc), { to: LACRE, data: "0x" }), "BAD_RESPONSE");
+  assert.equal(rpc.asked.length, 0);
+});
+
+test("NOT_LANDED when the app's RPC never sees the transaction", async () => {
+  const rpc = fakeAppRpc(({ hash }) => {
+    throw new WaitForTransactionReceiptTimeoutError({ hash });
+  });
+  await assert.rejects(sendLegacyTransaction(session(fakeProvider(), aevumTestnet, rpc), { to: LACRE, data: "0x" }), (error) => {
+    assert.equal(error.code, "NOT_LANDED");
+    assert.match(error.message, /did not land on QDay Aevum Testnet/);
+    assert.equal(error.transactionHash, TX_HASH);
+    return true;
+  });
+});
+
+test("RPC_UNREACHABLE when the app's RPC fails while waiting", async () => {
+  const rpc = fakeAppRpc(() => {
+    throw new Error("fetch failed");
+  });
+  await rejectsWith(sendLegacyTransaction(session(fakeProvider(), aevumTestnet, rpc), { to: LACRE, data: "0x" }), "RPC_UNREACHABLE");
+});
+
+test("REVERTED when the transaction landed but failed", async () => {
+  const rpc = fakeAppRpc(() => ({ ...okReceipt, status: "reverted" }));
+  await rejectsWith(sendLegacyTransaction(session(fakeProvider(), aevumTestnet, rpc), { to: LACRE, data: "0x" }), "REVERTED");
+});
+
+test("refuses a receipt that does not match what was sent", async () => {
+  const other = "0x4444444444444444444444444444444444444444";
+  for (const bad of [
+    { ...okReceipt, transactionHash: `0x${"cc".repeat(32)}` },
+    { ...okReceipt, from: other },
+    { ...okReceipt, to: other },
+    { ...okReceipt, to: null },
+  ]) {
+    const rpc = fakeAppRpc(() => bad);
+    await rejectsWith(sendLegacyTransaction(session(fakeProvider(), aevumTestnet, rpc), { to: LACRE, data: "0x" }), "BAD_RESPONSE");
+  }
 });
 
 test("switchToChain asks the wallet to switch, then checks the result", async () => {

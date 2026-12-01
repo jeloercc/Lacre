@@ -12,7 +12,8 @@ Full decisions in `docs/context/decisions.md` (6 and 7).
 - **Static, no server:** no API routes, no relayer and no database. Remove the kit's `src/app/api/relay`.
 - **Injected browser wallets only**, through `viem` directly: EIP-6963 discovery plus a `window.ethereum` fallback for in-wallet mobile browsers. No wagmi (it always installs `@wagmi/connectors`, with WalletConnect, MetaMask SDK and Coinbase), no RainbowKit, no WalletConnect (user decision, 2026-11-30).
 - EIP-6963 announcements are untrusted: show the wallet name as plain text and never render their icons.
-- Before every signature and transaction, the wallet's `eth_chainId` must equal the app's chain; otherwise refuse and offer `wallet_switchEthereumChain`.
+- Before every signature and transaction, the wallet's `eth_chainId` must equal the app's chain; otherwise refuse and offer `wallet_switchEthereumChain`. Every `eth_sendTransaction` carries `chainId` and `gasPrice` (legacy), and its receipt is read on the app's own RPC, never the wallet's: if our RPC never sees it, tell the user it did not land on this network.
+- **Network config is code, not environment:** chain ID, RPC, explorer, tUSD8, Lacre address and deploy block live in `web/src/config/network.ts` (committed, covered by the build ID). The production build ignores environment overrides; only `next dev` and `LACRE_BUILD=test` builds may take the fork's addresses from the environment (`web/build-env.ts`). Until Lacre is deployed to Aevum its address stays empty and the startup check keeps the app disabled.
 - Network and reads through `@aevum-kit/aevum`: `getLogsChunked` and `type: "legacy"` transactions.
 - Read each invoice using the block number the contract stored.
 - All encryption and signing go through `packages/lacre-crypto`; components never call `@pqc-sdk/core` directly.

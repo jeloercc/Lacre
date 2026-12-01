@@ -6,10 +6,14 @@ import {
   custom,
   getAddress,
   isAddress,
+  isAddressEqual,
   numberToHex,
+  WaitForTransactionReceiptTimeoutError,
   type Address,
   type Chain,
   type Hex,
+  type PublicClient,
+  type TransactionReceipt,
   type TypedData,
   type TypedDataDefinition,
 } from "viem";
@@ -26,21 +30,33 @@ export interface WalletSession {
   readonly account: Address;
   /** The app's chain: every signature and transaction must happen on it. */
   readonly chain: Chain;
+  /** The app's own RPC for that chain (not the wallet's): receipts are read here. */
+  readonly rpc: Pick<PublicClient, "waitForTransactionReceipt">;
 }
 
-export type WalletErrorCode = "WRONG_CHAIN" | "ACCOUNT_CHANGED" | "NO_ACCOUNT" | "BAD_RESPONSE";
+export type WalletErrorCode =
+  | "WRONG_CHAIN"
+  | "ACCOUNT_CHANGED"
+  | "NO_ACCOUNT"
+  | "BAD_RESPONSE"
+  | "NOT_LANDED"
+  | "RPC_UNREACHABLE"
+  | "REVERTED";
 
 export class WalletError extends Error {
   readonly code: WalletErrorCode;
   readonly expectedChainId: number | undefined;
   readonly actualChainId: number | undefined;
+  /** Set once the wallet has returned a hash, so the UI can still link to it. */
+  readonly transactionHash: Hex | undefined;
 
-  constructor(code: WalletErrorCode, message: string, chains?: { expected: number; actual: number }) {
+  constructor(code: WalletErrorCode, message: string, chains?: { expected: number; actual: number }, transactionHash?: Hex) {
     super(message);
     this.name = "WalletError";
     this.code = code;
     this.expectedChainId = chains?.expected;
     this.actualChainId = chains?.actual;
+    this.transactionHash = transactionHash;
   }
 }
 
@@ -110,24 +126,86 @@ export interface LegacyTransaction {
   readonly value?: bigint;
 }
 
-/** A legacy (type 0) transaction from the connected account, only on the app's chain. Returns its hash. */
-export async function sendLegacyTransaction(session: WalletSession, tx: LegacyTransaction): Promise<Hex> {
-  await assertWalletReady(session);
-  // viem leaves fees to the wallet for wallet-held accounts; an explicit gasPrice keeps the wallet from
-  // switching to EIP-1559 fees.
-  const gasPrice = await session.provider.request({ method: "eth_gasPrice" });
+export interface SendOptions {
+  /** Called with the hash as soon as the wallet returns it, so the UI can show "pending". */
+  readonly onSubmitted?: (hash: Hex) => void;
+  readonly timeoutMs?: number;
+}
+
+/** How long the app's RPC gets to see a transaction before we say it did not land. */
+export const RECEIPT_TIMEOUT_MS = 120_000;
+const TX_HASH = /^0x[0-9a-fA-F]{64}$/;
+
+async function readGasPrice(provider: Eip1193Provider): Promise<Hex> {
+  const gasPrice = await provider.request({ method: "eth_gasPrice" });
   if (typeof gasPrice !== "string" || !HEX_QUANTITY.test(gasPrice)) {
     throw new WalletError("BAD_RESPONSE", "Your wallet gave an unreadable gas price.");
   }
-  return walletClient(session).sendTransaction({
-    account: session.account,
-    chain: session.chain,
+  return gasPrice as Hex;
+}
+
+/**
+ * A legacy (type 0) transaction from the connected account, only on the app's chain, then its receipt
+ * from the app's own RPC (the wallet's RPC could be on another network). Sent to the wallet directly,
+ * not through viem, so the request always carries `chainId` and an explicit `gasPrice`: the wallet must
+ * refuse it on any other chain, even if the user switched networks while the prompt was open.
+ */
+export async function sendLegacyTransaction(
+  session: WalletSession,
+  tx: LegacyTransaction,
+  options: SendOptions = {},
+): Promise<TransactionReceipt> {
+  await assertWalletReady(session);
+  const gasPrice = await readGasPrice(session.provider);
+  const request = {
+    from: session.account,
     to: tx.to,
     data: tx.data,
-    value: tx.value,
-    gasPrice: BigInt(gasPrice),
-    type: "legacy",
-  });
+    ...(tx.value === undefined ? {} : { value: numberToHex(tx.value) }),
+    gasPrice,
+    chainId: numberToHex(session.chain.id),
+    type: "0x0",
+  };
+  const hash = await session.provider.request({ method: "eth_sendTransaction", params: [request] });
+  if (typeof hash !== "string" || !TX_HASH.test(hash)) {
+    throw new WalletError("BAD_RESPONSE", "Your wallet gave an unreadable transaction hash.");
+  }
+  options.onSubmitted?.(hash as Hex);
+  return confirmOnAppRpc(session, hash as Hex, tx, options.timeoutMs ?? RECEIPT_TIMEOUT_MS);
+}
+
+async function confirmOnAppRpc(session: WalletSession, hash: Hex, tx: LegacyTransaction, timeout: number): Promise<TransactionReceipt> {
+  const { chain } = session;
+  let receipt: TransactionReceipt;
+  try {
+    receipt = await session.rpc.waitForTransactionReceipt({ hash, timeout });
+  } catch (error: unknown) {
+    if (error instanceof WaitForTransactionReceiptTimeoutError) {
+      throw new WalletError(
+        "NOT_LANDED",
+        `The transaction did not land on ${chain.name}: our connection to that network never saw it. ` +
+          `Check that your wallet is on ${chain.name}. Transaction hash: ${hash}.`,
+        undefined,
+        hash,
+      );
+    }
+    throw new WalletError(
+      "RPC_UNREACHABLE",
+      `Could not check the transaction on ${chain.name}. Transaction hash: ${hash}.`,
+      undefined,
+      hash,
+    );
+  }
+  const matches =
+    receipt.transactionHash.toLowerCase() === hash.toLowerCase() &&
+    isAddressEqual(receipt.from, session.account) &&
+    receipt.to !== null &&
+    isAddressEqual(receipt.to, tx.to);
+  if (!matches) throw new WalletError("BAD_RESPONSE", "The network returned a receipt for a different transaction.", undefined, hash);
+  if (receipt.status !== "success") {
+    throw new WalletError("REVERTED", `The transaction failed on ${chain.name}. Transaction hash: ${hash}.`, undefined, hash);
+  }
+  return receipt;
 }
 
 function errorCode(error: unknown): unknown {

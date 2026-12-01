@@ -15,6 +15,7 @@ export const BUILD_INPUTS: readonly string[] = [
   "packages/lacre-crypto/package.json",
   "packages/lacre-crypto/src",
   "pnpm-lock.yaml",
+  "web/build-env.ts",
   "web/build-id.ts",
   "web/next.config.ts",
   "web/package.json",

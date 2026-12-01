@@ -6,9 +6,10 @@
   "type": "module",
   "scripts": {
     "dev": "next dev",
-    "build": "next build && node ../tools/csp-headers.mjs --check",
-    "csp": "next build && node ../tools/csp-headers.mjs",
-    "test": "next build && node --test --test-concurrency=1 'test/**/*.test.mjs'",
+    "build": "LACRE_BUILD=production next build && node ../tools/csp-headers.mjs --check",
+    "build:test": "LACRE_BUILD=test next build",
+    "csp": "LACRE_BUILD=production next build && node ../tools/csp-headers.mjs",
+    "test": "LACRE_BUILD=production next build && node --test --test-concurrency=1 'test/**/*.test.mjs'",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {

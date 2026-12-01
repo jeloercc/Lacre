@@ -10,7 +10,7 @@ export interface StartupClient {
 
 export interface StartupExpectations {
   readonly chain: Chain;
-  /** Undefined when the build has no NEXT_PUBLIC_LACRE_* value for this network. */
+  /** Undefined until Lacre is deployed on this network (web/src/config/network.ts). */
   readonly lacre: Address | undefined;
   readonly token: Address;
 }

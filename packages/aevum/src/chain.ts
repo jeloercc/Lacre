@@ -9,7 +9,7 @@ import { defineChain } from "viem";
  *  - No WebSocket RPC. Poll over HTTPS.
  *  - Legacy (type 0) transactions are the safest choice for scripts.
  */
-export const aevumTestnet = defineChain({
+export const aevumTestnet = /* @__PURE__ */ defineChain({
   id: 44005,
   name: "QDay Aevum Testnet",
   nativeCurrency: { name: "Test QDAY", symbol: "tQDAY", decimals: 18 },
@@ -26,7 +26,7 @@ export const aevumTestnet = defineChain({
 });
 
 /** Local anvil. Start it with `make anvil` (Shanghai hardfork) or `make fork` (copy of Aevum). */
-export const localAnvil = defineChain({
+export const localAnvil = /* @__PURE__ */ defineChain({
   id: 31337,
   name: "Local (anvil)",
   nativeCurrency: { name: "Ether", symbol: "ETH", decimals: 18 },
@@ -42,14 +42,20 @@ export const localAnvil = defineChain({
 export const AEVUM_FORK_CHAIN_ID = 440050;
 
 /** `make fork`: a local copy of Aevum testnet on your machine. */
-export const aevumFork = defineChain({
-  ...aevumTestnet,
+// Written out instead of spreading aevumTestnet: a spread of a variable keeps the whole object in any
+// bundle that imports this package, even one that never uses the fork (the web app's production build).
+export const aevumFork = /* @__PURE__ */ defineChain({
   id: AEVUM_FORK_CHAIN_ID,
   name: "Aevum fork (local)",
+  nativeCurrency: { name: "Test QDAY", symbol: "tQDAY", decimals: 18 },
   // Not 8545: wallets often already have an anvil/Hardhat network there, and MetaMask refuses
   // to add a second network with the same RPC URL.
   rpcUrls: { default: { http: ["http://127.0.0.1:8555"] } },
   blockExplorers: undefined,
+  contracts: {
+    multicall3: { address: "0xcA11bde05977b3631167028862bE2a173976CA11" },
+  },
+  testnet: true,
 });
 
 /** Largest block range a single eth_getLogs call may cover on Aevum. */

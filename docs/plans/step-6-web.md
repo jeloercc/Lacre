@@ -47,6 +47,12 @@ The Vercel build must use the same Node and pnpm versions as the local build (No
 
 Node is pinned in `.node-version` (26.13.1, read by every CI job) and `engines.node` is `26.x`. Vercel offers Node 26.x but only guarantees the major version and rolls out minor and patch updates itself, so a build on Vercel can drift from ours and the check would then fail the deploy. **Preferred deploy:** build locally with the pinned toolchain, run the tests, then `vercel deploy --prebuilt`, so the shipped files are exactly the ones the tests checked. The final choice is made with the user at deploy time.
 
+## Network config (user decision, 2026-12-01)
+
+Public network values (chain ID, RPC URL, explorer URL, tUSD8, Lacre address and deploy block) live in one committed file, `web/src/config/network.ts`, not in `.env`. The production build reads only that file and ignores environment overrides, so the addresses are reviewed in git, covered by the build ID and identical on every machine. Only `next dev` and test builds (`LACRE_BUILD=test`) may point the app at the fork through `LACRE_FORK_LACRE` and `LACRE_FORK_DEPLOY_BLOCK` (`web/build-env.ts`). `tools/csp-headers.mjs` refuses an export that references a local RPC, and a test rebuilds with hostile environment values and requires identical output. The Lacre address stays empty until the Aevum deploy; the startup check keeps the app disabled until then.
+
+Transactions: every `eth_sendTransaction` carries `chainId` and an explicit `gasPrice` (legacy), and the receipt is read on the app's own RPC, not the wallet's. If our RPC never sees the transaction, the user is told it did not land on this network.
+
 ## The 4 screens
 
 1. **Keys (`/keys`):** generate X-Wing and ML-DSA-65 pairs in the browser; lock them with passkey PRF (checked at creation, then two `get()` calls must return identical output) or a password; mandatory backup file (Argon2id + AES-256-GCM), re-selected and decrypted before "Register on-chain" unlocks; `publishKey`; note J.
