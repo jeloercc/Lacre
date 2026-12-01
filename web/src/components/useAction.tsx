@@ -1,11 +1,13 @@
 "use client";
 
 // One action at a time, with plain-language states: idle, working (with a message), done or failed.
-// Error text comes only from VaultError and WalletError (fixed messages) or a generic fallback, so
+// Error text comes only from the app's own error classes and WalletError (fixed messages) or a generic fallback, so
 // nothing secret or wallet-supplied reaches the screen.
 import { useCallback, useState } from "react";
+import { MerchantError } from "@/lib/invoice/merchant";
+import { InvoiceTextError } from "@/lib/invoice/text";
 import { VaultError } from "@/lib/vault/errors";
-import { walletErrorMessage } from "../WalletProvider";
+import { walletErrorMessage } from "./WalletProvider";
 
 export interface ActionState {
   readonly busy: boolean;
@@ -20,7 +22,7 @@ export interface Action extends ActionState {
 }
 
 export function errorMessage(error: unknown): string {
-  if (error instanceof VaultError) return error.message;
+  if (error instanceof VaultError || error instanceof MerchantError || error instanceof InvoiceTextError) return error.message;
   return walletErrorMessage(error);
 }
 

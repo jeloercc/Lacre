@@ -13,7 +13,7 @@ import type { KeyInfo } from "@/lib/vault/vault";
 import { sendLegacyTransaction } from "@/lib/wallet/guarded";
 import { useVault } from "../VaultProvider";
 import { useWallet } from "../WalletProvider";
-import { ActionStatus, useAction } from "./useAction";
+import { ActionStatus, useAction } from "../useAction";
 
 const ARGON_WORKING = "Encrypting the backup with your password. This takes a few seconds…";
 const KEY_LABEL: Readonly<Record<KeyInfo["algorithm"], string>> = {

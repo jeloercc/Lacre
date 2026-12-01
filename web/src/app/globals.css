@@ -289,3 +289,8 @@ dl.faq dd { margin: 0; color: var(--text-2); line-height: 1.65; }
 .row-between { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; }
 details.card > summary { cursor: pointer; font-weight: 600; }
 .restore-form { margin-top: 14px; }
+
+/* ---------- merchant ---------- */
+textarea.field { font-family: var(--font-body); resize: vertical; }
+.merchant-text { white-space: pre-wrap; overflow-wrap: anywhere; padding: 12px 14px; border: 1px dashed var(--line-strong); border-radius: var(--radius-sm); background: var(--bg); }
+.merchant-link { overflow-wrap: anywhere; padding: 10px 12px; border: 1px solid var(--line-strong); border-radius: var(--radius-sm); }

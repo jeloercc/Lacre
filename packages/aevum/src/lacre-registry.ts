@@ -1,4 +1,4 @@
-import { hexToString, type Address, type PublicClient } from "viem";
+import { hexToString, isAddressEqual, keccak256, type Address, type PublicClient } from "viem";
 import { lacreAbi } from "./lacre.ts";
 
 /** `KeyKind` in contracts/src/lacre/LacreTypes.sol. */
@@ -31,18 +31,34 @@ export async function readLacreKey(
   const wanted = version ?? activeVersion;
   if (wanted === 0 || wanted > activeVersion) throw new Error(`${account} has no key version ${wanted} of kind ${kind}`);
   const stored = await client.readContract({ ...read, functionName: "keyVersion", args: [account, kind, wanted] });
-  const [event] = await client.getContractEvents({
+  const logs = await client.getContractEvents({
     ...read,
     eventName: "KeyPublished",
     args: { account, kind, version: wanted },
     fromBlock: stored.blockNumber,
     toBlock: stored.blockNumber,
   });
-  if (!event?.args.publicKey) throw new Error(`No KeyPublished event for ${account} version ${wanted}`);
+  // The RPC is not trusted: exactly one event, from this contract at the stored block, for this
+  // account, kind and version, whose hash and public key bytes both match registry storage.
+  const [event] = logs;
+  const publicKey = event?.args.publicKey;
+  const matches =
+    logs.length === 1 &&
+    event !== undefined &&
+    publicKey !== undefined &&
+    isAddressEqual(event.address, lacre) &&
+    event.blockNumber === stored.blockNumber &&
+    event.args.account !== undefined &&
+    isAddressEqual(event.args.account, account) &&
+    event.args.kind === kind &&
+    event.args.version === wanted &&
+    event.args.keyHash?.toLowerCase() === stored.keyHash.toLowerCase() &&
+    keccak256(publicKey).toLowerCase() === stored.keyHash.toLowerCase();
+  if (!matches) throw new Error(`The KeyPublished event for ${account} version ${wanted} does not match the registry`);
   return {
     account,
     version: wanted,
-    serialized: hexToString(event.args.publicKey),
+    serialized: hexToString(publicKey),
     keyHash: stored.keyHash,
     revoked: stored.revoked,
   };

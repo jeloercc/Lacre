@@ -6,7 +6,7 @@ import { useState, type FormEvent } from "react";
 import { getPasskeyAssertion, setupPasskey } from "@/lib/vault/passkey";
 import { VaultError } from "@/lib/vault/errors";
 import { useVault } from "../VaultProvider";
-import { ActionStatus, useAction } from "./useAction";
+import { ActionStatus, useAction } from "../useAction";
 
 const ARGON_WORKING = "Protecting your keys with your password. This takes a few seconds…";
 const PASSKEY_NOTE =
