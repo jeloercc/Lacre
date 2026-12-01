@@ -17,7 +17,13 @@ export type LacreCryptoErrorCode =
   | 'WRONG_KEY'
   | 'REGISTRY_KEY_MISMATCH'
   | 'INVALID_REGISTRY_RECORD'
-  | 'KEY_REVOKED';
+  | 'KEY_REVOKED'
+  | 'KEY_PAIR_MISMATCH'
+  | 'INVALID_PASSWORD'
+  | 'PASSWORD_TOO_SHORT'
+  | 'PASSWORD_TOO_LONG'
+  | 'KDF_OUT_OF_BOUNDS'
+  | 'INVALID_SALT';
 
 /**
  * Every expected failure in this package. Messages name the field that failed and never include

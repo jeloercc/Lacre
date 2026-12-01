@@ -80,7 +80,7 @@ The **additional data (AAD)** is a fixed-width binary header, built by one funct
 | --- | --- | --- |
 | 0 | 8 | Magic `LACREVLT` (ASCII) |
 | 8 | 1 | Format version = `1` |
-| 9 | 1 | Purpose: `1` vault record, `2` backup entry (domain separation: a vault record can't be passed off as a backup entry or the reverse) |
+| 9 | 1 | Purpose: `1` vault record, `2` backup entry, `3` vault verifier (domain separation: none can be passed off as another) |
 | 10 | 1 | KDF type: `1` passkey PRF + HKDF, `2` Argon2id + HKDF |
 | 11 | 4 | Argon2id `m` in KiB (`0` for PRF) |
 | 15 | 1 | Argon2id `t` (`0` for PRF) |
@@ -104,6 +104,8 @@ The stored record holds the same fields in readable form, plus `iv`, `ciphertext
 3. KDF parameters within bounds (section 4);
 4. AES-GCM decrypt;
 5. the decrypted length is exactly 32 bytes (X-Wing) or 4,032 bytes (ML-DSA-65).
+
+**Verifier (added during implementation):** with no key stored yet, nothing would prove an unlock used the right password, and new keys would then be encrypted under a wrong key. So the vault's metadata also holds 32 zero bytes encrypted under the vault key, with purpose `3` and the key fields of the AAD set to zero. Unlock must decrypt it, or it fails with `WRONG_SECRET`.
 
 **Unregistered keys (version 0):** a key is generated and backed up before it is registered, so its record and backup entry carry version `0` and the public key hash. After the `publishKey` receipt (read on our RPC), the vault reads the assigned version from the `KeyPublished` event, requires `keyHash` to match, re-encrypts the record with the real version and a new IV, and replaces it in one IndexedDB transaction. Importing a version-0 backup entry later does the same lookup by `keyHash`. If the key was never registered, it stays version 0 and can't be used for invoices.
 

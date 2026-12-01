@@ -33,3 +33,16 @@ export {
   MIN_CIPHERTEXT_BYTES,
   SIGNATURE_BYTES,
 } from './limits.ts';
+export { checkKeyPair, KEYCHECK_CONTEXT } from './keycheck.ts';
+export {
+  ARGON2ID_CEILING,
+  ARGON2ID_FLOOR,
+  assertArgon2idParams,
+  derivePasswordSecret,
+  KDF_OUTPUT_BYTES,
+  KDF_SALT_BYTES,
+  normalizePassword,
+  PASSWORD_MAX_CODE_POINTS,
+  PASSWORD_MIN_CODE_POINTS,
+  type Argon2idParams,
+} from './kdf.ts';
