@@ -284,3 +284,27 @@ test("a draft can't be sent from the payer's own account", async () => {
   await assert.rejects(createInvoice(deps(chain, await merchantVault(), { merchant: PAYER })), isMerchant("PAYER_IS_MERCHANT"));
   assert.equal(chain.sent.length, 0);
 });
+
+test("worst case: 1,000 of the widest allowed characters plus the JSON and a full date seal under the ciphertext limit", async () => {
+  const { MAX_PLAINTEXT_BYTES, MAX_CIPHERTEXT_BYTES, seal, randomSalt } = await import("@lacre/crypto");
+  // 4-byte UTF-8 characters are the widest; quotes and backslashes are the characters JSON escapes into 2 bytes.
+  const widest = { description: "😀".repeat(1000), dueDate: "2099-12-31" };
+  const escaped = { description: '"\\'.repeat(500), dueDate: "2099-12-31" };
+  for (const text of [widest, escaped]) {
+    const plaintext = encodeInvoiceText(text);
+    assert.ok(plaintext.length <= MAX_PLAINTEXT_BYTES, `${plaintext.length} bytes`);
+    const sealed = await seal({
+      plaintext,
+      chainId: CHAIN_ID,
+      contract: LACRE,
+      merchant: MERCHANT,
+      salt: randomSalt(),
+      payer: PAYER,
+      amount: 1n,
+      payerEncryptionKey: payerKeys.publicKey,
+      merchantSigningKey: merchantKeys.secretKey,
+    });
+    assert.ok(sealed.ciphertext.length <= MAX_CIPHERTEXT_BYTES, `${sealed.ciphertext.length} ciphertext bytes`);
+  }
+  assert.equal(encodeInvoiceText(widest).length, 4000 + '{"kind":"lacre-invoice-text","v":1,"description":"","dueDate":"2099-12-31"}'.length);
+});
