@@ -13,6 +13,7 @@ export type VaultErrorCode =
   | "INVALID_PASSWORD"
   | "PASSWORD_TOO_SHORT"
   | "PASSWORD_TOO_LONG"
+  | "PASSWORD_MISMATCH"
   | "UV_MISSING"
   | "CREDENTIAL_MISMATCH"
   | "PRF_UNAVAILABLE"
@@ -39,6 +40,7 @@ const MESSAGES: Readonly<Record<VaultErrorCode, string>> = {
   INVALID_PASSWORD: "The password contains characters that can't be used.",
   PASSWORD_TOO_SHORT: "The password needs at least 15 characters.",
   PASSWORD_TOO_LONG: "The password can have at most 256 characters.",
+  PASSWORD_MISMATCH: "The two passwords don't match. Nothing was saved.",
   UV_MISSING: "The passkey did not verify you (PIN or biometrics). Try again.",
   CREDENTIAL_MISMATCH: "That passkey is not the one these keys were locked with.",
   PRF_UNAVAILABLE: "This passkey can't protect keys here. Use a password instead.",

@@ -85,6 +85,7 @@ test.describe.serial("Lacre on the fork", () => {
     await payer.getByRole("button", { name: "Review payment" }).click();
     await expect(payer.getByRole("heading", { name: "Your wallet will ask you to sign this" })).toBeVisible();
     await expect(payer.getByText(state.lacre).first()).toBeVisible();
+    await expect(payer.getByText("Invoice number", { exact: true })).toBeVisible();
     await payer.getByRole("button", { name: "Pay 2.5 tUSD8" }).click();
     await expect(payer.getByText(/^Paid\./)).toBeVisible({ timeout: 120_000 });
 
@@ -92,6 +93,7 @@ test.describe.serial("Lacre on the fork", () => {
     await connectWallet(payer);
     await payer.getByRole("button", { name: "Load invoices" }).click();
     await expect(payer.getByRole("row", { name: /Received.*2\.5 tUSD8.*Paid/ })).toBeVisible({ timeout: 60_000 });
+    await expect(payer.getByRole("link", { name: /^Open the invoice of 2\.5 tUSD8 from 0x/ })).toBeVisible();
   });
 
   test("a tampered invoice is refused and offers no payment", async () => {

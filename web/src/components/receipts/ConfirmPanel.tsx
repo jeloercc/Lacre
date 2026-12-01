@@ -2,6 +2,7 @@
 
 // The confirmation step for irreversible actions (task 9, addition 1): it says exactly what will happen
 // and that it can't be undone, and nothing is sent until the user confirms.
+import { useFocusOnMount } from "../focus";
 import { ActionStatus, type ActionState } from "../useAction";
 
 export interface ConfirmPanelProps {
@@ -15,8 +16,9 @@ export interface ConfirmPanelProps {
 }
 
 export function ConfirmPanel({ title, consequences, confirmLabel, action, onConfirm, onBack }: ConfirmPanelProps) {
+  const panel = useFocusOnMount<HTMLDivElement>();
   return (
-    <div className="notice warn stack-tight" role="group" aria-label={title}>
+    <div className="notice warn stack-tight" role="group" aria-label={title} ref={panel} tabIndex={-1}>
       <strong>{title}</strong>
       <ul className="plain-list">
         {consequences.map((line) => (

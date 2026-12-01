@@ -3,13 +3,10 @@
 // One action at a time, with plain-language states: idle, working (with a message), done or failed.
 // Error text comes only from the app's own error classes and WalletError (fixed messages) or a generic fallback, so
 // nothing secret or wallet-supplied reaches the screen.
-import { useCallback, useState } from "react";
-import { ControlError } from "@/lib/control/errors";
-import { MerchantError } from "@/lib/invoice/merchant";
-import { PayError } from "@/lib/invoice/pay";
-import { InvoiceTextError } from "@/lib/invoice/text";
-import { VaultError } from "@/lib/vault/errors";
-import { walletErrorMessage } from "./WalletProvider";
+import { useCallback, useEffect, useId, useRef, useState } from "react";
+import { errorMessage } from "@/lib/messages";
+
+export { errorMessage } from "@/lib/messages";
 
 export interface ActionState {
   readonly busy: boolean;
@@ -18,15 +15,20 @@ export interface ActionState {
   readonly done: string | undefined;
 }
 
+/** Spread on the inputs an action's error is about: marks them invalid and links them to the error (A2). */
+export interface FieldErrorProps {
+  readonly "aria-invalid"?: true;
+  readonly "aria-describedby"?: string;
+}
+
 export interface Action extends ActionState {
+  /** The id of the error message, for aria-describedby. */
+  readonly errorId: string;
+  readonly fieldProps: FieldErrorProps;
   run(task: (setWorking: (message: string) => void) => Promise<string | void>): Promise<void>;
   reset(): void;
 }
 
-export function errorMessage(error: unknown): string {
-  if (error instanceof VaultError || error instanceof ControlError || error instanceof MerchantError || error instanceof PayError || error instanceof InvoiceTextError) return error.message;
-  return walletErrorMessage(error);
-}
 
 const IDLE: ActionState = { busy: false, working: undefined, error: undefined, done: undefined };
 
@@ -44,18 +46,32 @@ export function useAction(): Action {
   }, []);
 
   const reset = useCallback(() => setState(IDLE), []);
-  return { ...state, run, reset };
+  const errorId = useId();
+  const fieldProps: FieldErrorProps = state.error ? { "aria-invalid": true, "aria-describedby": errorId } : {};
+  return { ...state, run, reset, errorId, fieldProps };
 }
 
-/** The status line under a form: working (polite live region), error (alert) or done. */
-export function ActionStatus({ action }: { action: ActionState }) {
+/**
+ * The status line under a form: working or done (polite live region) and the error (alert, with the id
+ * the invalid fields point to). When an error appears, focus moves to the first invalid field of the
+ * enclosing form or section, or to the error itself (A2).
+ */
+export function ActionStatus({ action }: { action: ActionState & { readonly errorId?: string } }) {
+  const alert = useRef<HTMLParagraphElement>(null);
+  useEffect(() => {
+    const message = alert.current;
+    if (!action.error || !message) return;
+    const scope = message.closest("form, section, [role='group']");
+    const field = scope?.querySelector<HTMLElement>('[aria-invalid="true"]');
+    (field ?? message).focus();
+  }, [action.error]);
   return (
     <>
       <p className="fine" role="status" aria-live="polite">
         {action.working ?? action.done ?? ""}
       </p>
       {action.error && (
-        <p className="form-error" role="alert">
+        <p className="form-error" role="alert" id={action.errorId} ref={alert} tabIndex={-1}>
           {action.error}
         </p>
       )}

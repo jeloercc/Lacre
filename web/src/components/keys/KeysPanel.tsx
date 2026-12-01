@@ -3,7 +3,7 @@
 // The unlocked Keys screen: the account's keys, then the steps in order (generate, save and check the
 // backup, register on-chain), and restoring from a backup file. Registration is enabled only after the
 // re-import check passed (vault.canRegister), and every transaction goes through the guarded wallet.
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 import type { Address, Hex } from "viem";
 import { backupFileName, generateKeys, keysForScope, keysStep, reconcileRestoredKeys, registerKey } from "@/lib/keys/flow";
 import { appNetwork, appRpc } from "@/lib/network";
@@ -12,6 +12,7 @@ import { VaultError } from "@/lib/vault/errors";
 import { generateBackupPassword } from "@/lib/vault/password";
 import type { KeyInfo } from "@/lib/vault/vault";
 import { sendLegacyTransaction } from "@/lib/wallet/guarded";
+import { useFocusOnMount } from "../focus";
 import { useVault } from "../VaultProvider";
 import { useWallet } from "../WalletProvider";
 import { ActionStatus, useAction } from "../useAction";
@@ -97,6 +98,7 @@ function BackupStep({ scope }: { scope: BackupScope }) {
   const check = useAction();
   const [custom, setCustom] = useState(false);
   const generated = useGeneratedPassword();
+  const heading = useFocusOnMount<HTMLHeadingElement>();
 
   const saveWith = (password: string) =>
     save.run(async (setWorking) => {
@@ -113,7 +115,9 @@ function BackupStep({ scope }: { scope: BackupScope }) {
     const confirm = String(data.get("confirm") ?? "");
     event.currentTarget.reset();
     if (password !== confirm) {
-      void save.run(async () => "The two passwords don't match. Nothing was saved.");
+      void save.run(async () => {
+        throw new VaultError("PASSWORD_MISMATCH");
+      });
       return;
     }
     void saveWith(password);
@@ -134,7 +138,9 @@ function BackupStep({ scope }: { scope: BackupScope }) {
   return (
     <section className="card stack" aria-labelledby="backup-step">
       <div>
-        <h2 id="backup-step">2. Save your backup, then check it</h2>
+        <h2 id="backup-step" ref={heading} tabIndex={-1}>
+          2. Save your backup, then check it
+        </h2>
         <p className="sub">
           The backup file is the only way to recover these keys or move them to another device. It is encrypted with a password and
           holds no readable secret.
@@ -165,11 +171,11 @@ function BackupStep({ scope }: { scope: BackupScope }) {
         <form className="stack-tight" onSubmit={onSaveCustom}>
           <label className="field-label">
             Backup password (at least 15 characters)
-            <input className="field" name="password" type="password" autoComplete="new-password" required />
+            <input className="field" name="password" type="password" autoComplete="new-password" required {...save.fieldProps} />
           </label>
           <label className="field-label">
             Repeat the backup password
-            <input className="field" name="confirm" type="password" autoComplete="new-password" required />
+            <input className="field" name="confirm" type="password" autoComplete="new-password" required {...save.fieldProps} />
           </label>
           <div className="row">
             <button type="submit" className="btn secondary" disabled={save.busy}>
@@ -185,11 +191,11 @@ function BackupStep({ scope }: { scope: BackupScope }) {
       <form className="stack-tight" onSubmit={onCheck}>
         <label className="field-label">
           Select the backup file you saved
-          <input className="field" name="file" type="file" accept="application/json,.json" required />
+          <input className="field" name="file" type="file" accept="application/json,.json" required {...check.fieldProps} />
         </label>
         <label className="field-label">
           Password of that backup
-          <input className="field" name="password" type="password" autoComplete="off" required />
+          <input className="field" name="password" type="password" autoComplete="off" required {...check.fieldProps} />
         </label>
         <button type="submit" className="btn" disabled={check.busy}>
           Check backup
@@ -204,6 +210,8 @@ function RegisterStep({ pending, lacre }: { pending: readonly KeyInfo[]; lacre: 
   const { vault, refresh } = useVault();
   const wallet = useWallet();
   const action = useAction();
+  const heading = useFocusOnMount<HTMLHeadingElement>();
+  const reasonId = useId();
 
   const onRegister = () =>
     action.run(async (setWorking) => {
@@ -231,14 +239,29 @@ function RegisterStep({ pending, lacre }: { pending: readonly KeyInfo[]; lacre: 
   return (
     <section className="card stack" aria-labelledby="register-step">
       <div>
-        <h2 id="register-step">3. Register on-chain</h2>
+        <h2 id="register-step" ref={heading} tabIndex={-1}>
+          3. Register on-chain
+        </h2>
+        <p className="notice good" role="status">
+          Backup checked: your backup file opens with its password and holds these keys.
+        </p>
         <p className="sub">
           Publishes your public keys to the Lacre registry from your connected account: one transaction per key. Your wallet asks you
           to confirm each.
         </p>
       </div>
-      {!wallet.onAppChain && <p className="form-error">Switch your wallet to {appNetwork.chain.name} first.</p>}
-      <button type="button" className="btn" onClick={onRegister} disabled={action.busy || !wallet.onAppChain}>
+      {!wallet.onAppChain && (
+        <p className="form-error" id={reasonId}>
+          Switch your wallet to {appNetwork.chain.name} first.
+        </p>
+      )}
+      <button
+        type="button"
+        className="btn"
+        onClick={onRegister}
+        disabled={action.busy || !wallet.onAppChain}
+        aria-describedby={wallet.onAppChain ? undefined : reasonId}
+      >
         Register {pending.length === 1 ? "1 key" : `${pending.length} keys`}
       </button>
       <ActionStatus action={action} />
@@ -269,11 +292,11 @@ function RestoreBackup({ scope, lacre }: { scope: BackupScope; lacre: Address })
       <form className="stack-tight restore-form" onSubmit={onRestore}>
         <label className="field-label">
           Backup file
-          <input className="field" name="file" type="file" accept="application/json,.json" required />
+          <input className="field" name="file" type="file" accept="application/json,.json" required {...action.fieldProps} />
         </label>
         <label className="field-label">
           Backup password
-          <input className="field" name="password" type="password" autoComplete="off" required />
+          <input className="field" name="password" type="password" autoComplete="off" required {...action.fieldProps} />
         </label>
         <button type="submit" className="btn secondary" disabled={action.busy}>
           Restore
@@ -281,6 +304,16 @@ function RestoreBackup({ scope, lacre }: { scope: BackupScope; lacre: Address })
         <ActionStatus action={action} />
       </form>
     </details>
+  );
+}
+
+/** A step heading that takes focus when the step appears after an action (A3). */
+function StepHeading({ id, children }: { id: string; children: string }) {
+  const heading = useFocusOnMount<HTMLHeadingElement>();
+  return (
+    <h2 id={id} ref={heading} tabIndex={-1}>
+      {children}
+    </h2>
   );
 }
 
@@ -312,7 +345,7 @@ export function KeysPanel({ account, lacre }: { account: Address; lacre: Address
       {step === "generate" && (
         <section className="card stack" aria-labelledby="generate-step">
           <div>
-            <h2 id="generate-step">1. Create your keys</h2>
+            <StepHeading id="generate-step">1. Create your keys</StepHeading>
             <p className="sub">An encryption key and a signing key, made in this browser for {`${account.slice(0, 6)}…${account.slice(-4)}`}.</p>
           </div>
           <button type="button" className="btn" onClick={onGenerate} disabled={generate.busy}>

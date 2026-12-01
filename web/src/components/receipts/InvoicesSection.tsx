@@ -54,19 +54,26 @@ function Row({ row, account, lacre, onChanged }: { row: ReceiptRow; account: Add
     <>
       <tr>
         <td>{row.role === "merchant" ? "Sent" : "Received"}</td>
-        <td className="mono" title={row.counterparty}>
-          {short(row.counterparty)}
-        </td>
+        <td className="mono wrap">{row.counterparty}</td>
         <td className="right num">{`${formatAmount(row.amount)} tUSD8`}</td>
         <td>{STATUS[row.status] ?? "Unknown"}</td>
         <td>
           {row.role === "payer" && (
-            <Link href={`/pay?id=${row.invoiceId}`} className="btn ghost small">
+            <Link
+              href={`/pay?id=${row.invoiceId}`}
+              className="btn ghost small"
+              aria-label={`Open the invoice of ${formatAmount(row.amount)} tUSD8 from ${short(row.counterparty)}`}
+            >
               Open
             </Link>
           )}
           {row.role === "merchant" && row.status === 1 && !confirming && (
-            <button type="button" className="btn ghost small" onClick={() => setConfirming(true)}>
+            <button
+              type="button"
+              className="btn ghost small"
+              onClick={() => setConfirming(true)}
+              aria-label={`Cancel the invoice of ${formatAmount(row.amount)} tUSD8 to ${short(row.counterparty)}`}
+            >
               Cancel
             </button>
           )}

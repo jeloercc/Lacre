@@ -123,7 +123,13 @@ export function KeysSection({ receipts, account, lacre }: { receipts: Receipts; 
                 <li key={key.version} className="row-between">
                   <span>{`Version ${key.version}: ${key.revoked ? "revoked" : key.active ? "active" : "replaced"}`}</span>
                   {!key.revoked && (
-                    <button type="button" className="btn ghost small" onClick={() => onRevokeClick(algorithm, key)} disabled={prepare.busy || revoke.busy}>
+                    <button
+                      type="button"
+                      className="btn ghost small"
+                      onClick={() => onRevokeClick(algorithm, key)}
+                      disabled={prepare.busy || revoke.busy}
+                      aria-label={`Revoke ${NAMES[algorithm].toLowerCase()} version ${key.version}`}
+                    >
                       Revoke
                     </button>
                   )}

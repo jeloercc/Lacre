@@ -6,9 +6,10 @@
 // text and wallet icons are never rendered (addition E).
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
 import type { Address } from "viem";
+import { errorMessage } from "@/lib/messages";
 import { appNetwork, appRpc } from "@/lib/network";
 import { discoverWallets, type DiscoveredWallet } from "@/lib/wallet/eip6963";
-import { WalletError, connectWallet, readWalletChainId, switchToChain, type WalletSession } from "@/lib/wallet/guarded";
+import { connectWallet, readWalletChainId, switchToChain, type WalletSession } from "@/lib/wallet/guarded";
 
 interface Connection {
   readonly wallet: DiscoveredWallet;
@@ -31,17 +32,7 @@ export interface WalletState {
   session(): WalletSession | undefined;
 }
 
-const USER_REJECTED = 4001;
 const chain = appNetwork.chain;
-
-/** A plain-language message. Wallet error texts are untrusted and can be long, so they are not shown. */
-export function walletErrorMessage(error: unknown): string {
-  if (error instanceof WalletError) return error.message;
-  if (typeof error === "object" && error !== null && (error as { code?: unknown }).code === USER_REJECTED) {
-    return "You declined the request in your wallet.";
-  }
-  return "Your wallet returned an error. Try again.";
-}
 
 const WalletContext = createContext<WalletState | undefined>(undefined);
 
@@ -84,7 +75,7 @@ export function WalletProvider({ children }: { children: ReactNode }) {
     try {
       await action();
     } catch (caught: unknown) {
-      setError(walletErrorMessage(caught));
+      setError(errorMessage(caught));
     } finally {
       setBusy(false);
     }

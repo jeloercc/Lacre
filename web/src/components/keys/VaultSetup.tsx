@@ -2,7 +2,7 @@
 
 // Create the vault (passkey with PRF, or a password) and unlock it. Passwords are read from the form on
 // submit and the form is cleared after every attempt: they never sit in React state.
-import { useState, type FormEvent } from "react";
+import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 import { getPasskeyAssertion, setupPasskey } from "@/lib/vault/passkey";
 import { VaultError } from "@/lib/vault/errors";
 import { useVault } from "../VaultProvider";
@@ -27,6 +27,11 @@ export function CreateVault({ label }: { label: string }) {
   const password = useAction();
   const [showPassword, setShowPassword] = useState(false);
   const [mismatch, setMismatch] = useState(false);
+  const mismatchId = useId();
+  const confirmField = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    if (mismatch) confirmField.current?.focus();
+  }, [mismatch]);
   const busy = passkey.busy || password.busy;
 
   const createWithPasskey = () =>
@@ -77,17 +82,25 @@ export function CreateVault({ label }: { label: string }) {
         <form className="stack-tight" onSubmit={createWithPassword}>
           <label className="field-label">
             Password (at least 15 characters)
-            <input className="field" name="password" type="password" autoComplete="new-password" required />
+            <input className="field" name="password" type="password" autoComplete="new-password" required {...password.fieldProps} />
           </label>
           <label className="field-label">
             Repeat the password
-            <input className="field" name="confirm" type="password" autoComplete="new-password" required />
+            <input
+              className="field"
+              name="confirm"
+              ref={confirmField}
+              type="password"
+              autoComplete="new-password"
+              required
+              {...(mismatch ? { "aria-invalid": true as const, "aria-describedby": mismatchId } : password.fieldProps)}
+            />
           </label>
           <button type="submit" className="btn secondary" disabled={busy}>
             Protect with this password
           </button>
           {mismatch && (
-            <p className="form-error" role="alert">
+            <p className="form-error" role="alert" id={mismatchId}>
               The two passwords don&apos;t match.
             </p>
           )}
@@ -138,7 +151,7 @@ export function UnlockVault() {
         <form className="stack-tight" onSubmit={unlockWithPassword}>
           <label className="field-label">
             Password
-            <input className="field" name="password" type="password" autoComplete="current-password" required />
+            <input className="field" name="password" type="password" autoComplete="current-password" required {...action.fieldProps} />
           </label>
           <button type="submit" className="btn" disabled={action.busy}>
             Unlock

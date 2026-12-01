@@ -54,7 +54,8 @@ export function MandateSection({ owner, lacre }: { owner: Address; lacre: Addres
   const [now, setNow] = useState(0n);
   const [revoking, setRevoking] = useState(false);
   const lookup = useAction();
-  const write = useAction();
+  const mandateWrite = useAction();
+  const merchantWrite = useAction();
   const revoke = useAction();
   const send = useGuardedSend();
 
@@ -77,7 +78,7 @@ export function MandateSection({ owner, lacre }: { owner: Address; lacre: Addres
   const onSetMandate = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     const data = new FormData(event.currentTarget);
-    void write.run(async (setWorking) => {
+    void mandateWrite.run(async (setWorking) => {
       if (!agent) return;
       const caps = parseCaps({ perInvoice: String(data.get("perInvoice") ?? ""), daily: String(data.get("daily") ?? "") });
       const { timestamp } = await appRpc.getBlock();
@@ -90,7 +91,7 @@ export function MandateSection({ owner, lacre }: { owner: Address; lacre: Addres
 
   const submitMerchant = (form: HTMLFormElement, allowed: boolean) => {
     const text = String(new FormData(form).get("merchant") ?? "");
-    void write.run(async (setWorking) => {
+    void merchantWrite.run(async (setWorking) => {
       if (!agent) return;
       const merchant = parseAccount(text);
       await setMerchantAllowed({ send: send(setWorking), rpc: appRpc, lacre, owner, agent, merchant, allowed });
@@ -117,7 +118,7 @@ export function MandateSection({ owner, lacre }: { owner: Address; lacre: Addres
       <form className="stack-tight" onSubmit={onLookup}>
         <label className="field-label">
           Agent address (with its original upper and lower case)
-          <input className="field" name="agent" autoComplete="off" spellCheck={false} required />
+          <input className="field" name="agent" autoComplete="off" spellCheck={false} required {...lookup.fieldProps} />
         </label>
         <button type="submit" className="btn secondary small" disabled={lookup.busy}>
           Look up
@@ -131,19 +132,20 @@ export function MandateSection({ owner, lacre }: { owner: Address; lacre: Addres
             <h3>Set or renew the mandate</h3>
             <label className="field-label">
               Cap per invoice, in tUSD8 (up to 6 decimals)
-              <input className="field" name="perInvoice" inputMode="decimal" autoComplete="off" required />
+              <input className="field" name="perInvoice" inputMode="decimal" autoComplete="off" required {...mandateWrite.fieldProps} />
             </label>
             <label className="field-label">
               Cap per UTC day, in tUSD8
-              <input className="field" name="daily" inputMode="decimal" autoComplete="off" required />
+              <input className="field" name="daily" inputMode="decimal" autoComplete="off" required {...mandateWrite.fieldProps} />
             </label>
             <label className="field-label">
               Expires (your local time)
-              <input className="field" name="expiry" type="datetime-local" required />
+              <input className="field" name="expiry" type="datetime-local" required {...mandateWrite.fieldProps} />
             </label>
-            <button type="submit" className="btn small" disabled={write.busy}>
+            <button type="submit" className="btn small" disabled={mandateWrite.busy}>
               Set mandate
             </button>
+            <ActionStatus action={mandateWrite} />
           </form>
           <form
             className="stack-tight"
@@ -155,16 +157,16 @@ export function MandateSection({ owner, lacre }: { owner: Address; lacre: Addres
             <h3>Merchants the agent may pay</h3>
             <label className="field-label">
               Merchant address (with its original upper and lower case)
-              <input className="field" name="merchant" autoComplete="off" spellCheck={false} required />
+              <input className="field" name="merchant" autoComplete="off" spellCheck={false} required {...merchantWrite.fieldProps} />
             </label>
             <div className="row">
-              <button type="submit" className="btn small" disabled={write.busy}>
+              <button type="submit" className="btn small" disabled={merchantWrite.busy}>
                 Allow
               </button>
               <button
                 type="button"
                 className="btn ghost small"
-                disabled={write.busy}
+                disabled={merchantWrite.busy}
                 onClick={(event) => {
                   const form = event.currentTarget.form;
                   if (form?.reportValidity()) submitMerchant(form, false);
@@ -173,8 +175,8 @@ export function MandateSection({ owner, lacre }: { owner: Address; lacre: Addres
                 Disallow
               </button>
             </div>
+            <ActionStatus action={merchantWrite} />
           </form>
-          <ActionStatus action={write} />
           {!revoking ? (
             <button type="button" className="btn ghost small" onClick={() => setRevoking(true)}>
               Revoke the mandate

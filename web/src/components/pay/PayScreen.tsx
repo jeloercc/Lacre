@@ -6,13 +6,14 @@
 // ask; "Pay" runs the last checks and asks the wallet. Nothing is stored, so a reload never pays.
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useId, useState, type ReactNode } from "react";
 import type { Address, Hex } from "viem";
 import { formatAmount } from "@/lib/invoice/merchant";
 import { openInvoice, parseInvoiceIdParam, payInvoice, preparePayment, type OpenedInvoice, type PaymentPlan } from "@/lib/invoice/pay";
 import { formatTimestamp, groupedAddress } from "@/lib/format";
 import { appNetwork, appRpc } from "@/lib/network";
 import { UnlockVault } from "../keys/VaultSetup";
+import { useFocusOnMount } from "../focus";
 import { useNetworkStatus } from "../NetworkStatus";
 import { ActionStatus, errorMessage, useAction } from "../useAction";
 import { useVault } from "../VaultProvider";
@@ -110,9 +111,27 @@ function PaySection({ opened, lacre, onPaid }: { opened: OpenedInvoice; lacre: A
     );
   }
 
+  return <PlanView plan={plan} explorer={explorer} busy={pay.busy} onAppChain={wallet.onAppChain} onCancel={() => setPlan(undefined)} onPay={onPay} action={pay} />;
+}
+
+interface PlanViewProps {
+  readonly plan: PaymentPlan;
+  readonly explorer: string | undefined;
+  readonly busy: boolean;
+  readonly onAppChain: boolean;
+  readonly onCancel: () => void;
+  readonly onPay: () => void;
+  readonly action: Parameters<typeof ActionStatus>[0]["action"];
+}
+
+function PlanView({ plan, explorer, busy, onAppChain, onCancel, onPay, action }: PlanViewProps) {
+  const heading = useFocusOnMount<HTMLHeadingElement>();
+  const reasonId = useId();
   return (
     <section className="card stack" aria-labelledby="pay">
-      <h2 id="pay">Your wallet will ask you to sign this</h2>
+      <h2 id="pay" ref={heading} tabIndex={-1}>
+        Your wallet will ask you to sign this
+      </h2>
       <p className="sub">
         Compare it with the wallet&apos;s prompt. If anything differs, reject it in the wallet. The invoice number and block let you check
         the invoice on the explorer, independently of this app.
@@ -148,16 +167,26 @@ function PaySection({ opened, lacre, onPaid }: { opened: OpenedInvoice; lacre: A
         <dd className="mono">{plan.token}</dd>
       </dl>
       <p className="fine">Then your wallet asks you to send one transaction to the same Lacre contract, which pays the merchant.</p>
-      {!wallet.onAppChain && <p className="form-error">Switch your wallet to {appNetwork.chain.name} first.</p>}
+      {!onAppChain && (
+        <p className="form-error" id={reasonId}>
+          Switch your wallet to {appNetwork.chain.name} first.
+        </p>
+      )}
       <div className="row">
-        <button type="button" className="btn ghost" onClick={() => setPlan(undefined)} disabled={pay.busy}>
+        <button type="button" className="btn ghost" onClick={onCancel} disabled={busy}>
           Cancel
         </button>
-        <button type="button" className="btn big" onClick={onPay} disabled={pay.busy || !wallet.onAppChain}>
+        <button
+          type="button"
+          className="btn big"
+          onClick={onPay}
+          disabled={busy || !onAppChain}
+          aria-describedby={onAppChain ? undefined : reasonId}
+        >
           {`Pay ${formatAmount(plan.amount)} tUSD8`}
         </button>
       </div>
-      <ActionStatus action={pay} />
+      <ActionStatus action={action} />
     </section>
   );
 }
