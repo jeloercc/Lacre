@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
+import { WalletMenu } from "./WalletProvider";
 
 const links = [
   { href: "/keys", label: "Keys" },
@@ -26,6 +27,7 @@ export function Header() {
             </Link>
           ))}
         </nav>
+        <WalletMenu />
       </div>
     </header>
   );

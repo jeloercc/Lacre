@@ -1,6 +1,8 @@
 import type { Metadata } from "next";
 import type { ReactNode } from "react";
 import { Header } from "@/components/Header";
+import { NetworkBanner, NetworkStatusProvider } from "@/components/NetworkStatus";
+import { WalletProvider } from "@/components/WalletProvider";
 import "./globals.css";
 
 // No web fonts: system font stacks only (globals.css), so nothing is fetched from a third party.
@@ -13,8 +15,13 @@ export default function RootLayout({ children }: { children: ReactNode }) {
   return (
     <html lang="en">
       <body>
-        <Header />
-        {children}
+        <NetworkStatusProvider>
+          <WalletProvider>
+            <Header />
+            <NetworkBanner />
+            {children}
+          </WalletProvider>
+        </NetworkStatusProvider>
       </body>
     </html>
   );

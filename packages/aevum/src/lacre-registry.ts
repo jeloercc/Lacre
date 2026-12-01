@@ -1,5 +1,5 @@
 import { hexToString, type Address, type PublicClient } from "viem";
-import { lacreAbi } from "./lacre";
+import { lacreAbi } from "./lacre.ts";
 
 /** `KeyKind` in contracts/src/lacre/LacreTypes.sol. */
 export const LACRE_KEY_KIND = { encryption: 0, signing: 1 } as const;

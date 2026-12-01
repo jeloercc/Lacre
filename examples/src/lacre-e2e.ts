@@ -31,6 +31,8 @@ import {
   LACRE_KEY_KIND,
   lacreAbi,
   lacreRegistry,
+  onChainInvoice,
+  readLacreInvoice,
   readLacreKey,
   receiveWithAuthorizationTypes,
   TUSD8_ADDRESS,
@@ -226,31 +228,15 @@ async function revokePublished(ctx: Context, published: readonly PublishedKey[])
 
 // ---------- reading back from the chain ----------
 
-/** Reads the invoice and its event, then lets `open` fetch and check the merchant key itself. */
+/** Reads the invoice and its event (shared reader, checks the event against storage), then opens it. */
 async function readAndOpen(ctx: Context, invoiceId: Hex, customerSecret: SecretKey<"x-wing">): Promise<string> {
-  const read = { address: ctx.lacre, abi: lacreAbi } as const;
-  const invoice = await ctx.client.readContract({ ...read, functionName: "invoiceOf", args: [invoiceId] });
-  const [event] = await ctx.client.getContractEvents({
-    ...read,
-    eventName: "InvoiceCreated",
-    args: { id: invoiceId },
-    fromBlock: invoice.createdBlock,
-    toBlock: invoice.createdBlock,
-  });
-  if (!event?.args.ciphertext || !event.args.signature) throw new Error("InvoiceCreated event not found");
+  const record = await readLacreInvoice(ctx.client, ctx.lacre, invoiceId);
   const bytes = await open({
     chainId: BigInt(ctx.chain.id),
     contract: ctx.lacre,
-    invoice: {
-      invoiceId,
-      merchant: invoice.merchant,
-      payer: invoice.payer,
-      amount: invoice.amount,
-      signingKeyVersion: invoice.signingKeyVersion,
-      ciphertextHash: invoice.ciphertextHash,
-    },
-    ciphertext: hexToBytes(event.args.ciphertext),
-    signature: hexToBytes(event.args.signature),
+    invoice: onChainInvoice(record),
+    ciphertext: hexToBytes(record.ciphertext),
+    signature: hexToBytes(record.signature),
     registry: lacreRegistry(ctx.client, ctx.lacre),
     payerSecretKey: customerSecret,
   });

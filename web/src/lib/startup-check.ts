@@ -1,0 +1,50 @@
+// Startup check (addition B): before the app enables any action, the RPC must answer as the app's chain
+// and there must be contract code at the Lacre and tUSD8 addresses. Otherwise every action stays disabled.
+import type { Address, Chain, Hex } from "viem";
+
+/** The two RPC reads the check needs (a viem PublicClient has both). */
+export interface StartupClient {
+  getChainId(): Promise<number>;
+  getCode(args: { address: Address }): Promise<Hex | undefined>;
+}
+
+export interface StartupExpectations {
+  readonly chain: Chain;
+  /** Undefined when the build has no NEXT_PUBLIC_LACRE_* value for this network. */
+  readonly lacre: Address | undefined;
+  readonly token: Address;
+}
+
+export interface StartupResult {
+  readonly ok: boolean;
+  /** Plain-language reasons, empty when `ok`. */
+  readonly problems: readonly string[];
+}
+
+const hasCode = (code: Hex | undefined): boolean => code !== undefined && code.length > 2;
+
+export async function checkStartup(client: StartupClient, expected: StartupExpectations): Promise<StartupResult> {
+  const { chain, lacre, token } = expected;
+  try {
+    const chainId = await client.getChainId();
+    if (chainId !== chain.id) {
+      // Code read from another chain proves nothing, so stop here.
+      return {
+        ok: false,
+        problems: [`The network answered as chain ${chainId}, but this app is built for ${chain.name} (chain ${chain.id}).`],
+      };
+    }
+    const [lacreCode, tokenCode] = await Promise.all([
+      lacre ? client.getCode({ address: lacre }) : Promise.resolve(undefined),
+      client.getCode({ address: token }),
+    ]);
+    const problems = [
+      ...(lacre ? [] : [`The Lacre contract address is not configured for ${chain.name}.`]),
+      ...(lacre && !hasCode(lacreCode) ? [`No Lacre contract at ${lacre} on ${chain.name}.`] : []),
+      ...(hasCode(tokenCode) ? [] : [`No tUSD8 contract at ${token} on ${chain.name}.`]),
+    ];
+    return { ok: problems.length === 0, problems };
+  } catch {
+    return { ok: false, problems: [`Could not reach the ${chain.name} network. Check your connection and reload.`] };
+  }
+}

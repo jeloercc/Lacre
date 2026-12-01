@@ -1,5 +1,5 @@
 import type { AbiEvent, Address, GetLogsReturnType, PublicClient } from "viem";
-import { MAX_LOG_RANGE } from "./chain";
+import { MAX_LOG_RANGE } from "./chain.ts";
 
 export interface ChunkedLogsArgs<E extends AbiEvent> {
   address: Address;

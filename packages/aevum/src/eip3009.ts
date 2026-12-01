@@ -1,5 +1,5 @@
 import type { Address, Hex } from "viem";
-import { tusd8Domain } from "./contracts";
+import { tusd8Domain } from "./contracts.ts";
 
 /** EIP-712 types for the message a buyer signs to pay `Checkout.payWithAuthorization`. */
 export const receiveWithAuthorizationTypes = {
