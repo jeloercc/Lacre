@@ -215,7 +215,13 @@ Checklist areas that don't apply to a serverless vault: SQL, CSRF, cookies and s
 7. **Concurrency (two tabs):**
    - Writes are a compare-and-set in one IndexedDB transaction: a record is replaced only if its stored ciphertext is still the one that was read; otherwise the operation stops and asks the user to reload.
    - Each tab unlocks and auto-locks on its own.
-8. **Dependencies:** no new dependency. The Argon2id wrapper and `checkKeyPair` go in `packages/lacre-crypto`, which already pins `@noble/hashes` 2.4.0. Checked in its source (`argon2.js`): `@noble/hashes` zeroes Argon2id's working memory and intermediate buffers with `clean()` (`fill(0)`) when a run ends or is aborted.
+8. **Dependencies:** no new dependency. The Argon2id wrapper and `checkKeyPair` go in `packages/lacre-crypto`, which already pins `@noble/hashes` 2.4.0. Checked in its source (`argon2.js`, 2.4.0, 2026-12-01). `@noble/hashes` zeroes with `clean()` (`fill(0)`):
+   - the 19 MiB working matrix `B` and `B_final` as soon as the output exists;
+   - on an aborted async run, `B` and the address block;
+   - the initial hash `H0`, its input buffer `BUF`, the per-block scratch `A2_BUF`, the inner hash's `V`/`T`, and any inputs it converted from strings;
+   - the BLAKE2 state, which it destroys after the initial hash.
+
+   It does not zero its 32-byte output (the caller's; the vault zeroes it after HKDF), and its own comment calls the cleanup best-effort, because the JS engine may keep copies (already a limit in section 1). No new limit.
 
 Known, accepted risks: offline guessing of the backup password (bounded by Argon2id cost and the 15-code-point minimum), and replay of an older encrypted record by someone who can write to IndexedDB. A replayed record decrypts only to a key the account already had, and the vault refuses to sign with a non-active version.
 
@@ -267,6 +273,15 @@ X-Frame-Options: DENY
 8. Customer screen and `pay.ts`, test first (F).
 9. Receipts and control screen.
 10. Playwright on the fork (G, H), accessibility review, security review, `/verify`.
+
+### Task 10: browser-only parts the Playwright run must cover
+
+The vault's unit tests run in Node with an in-memory store and injected PRF output. These parts run only in a browser and are covered in the Playwright run on `make fork` (Chromium):
+
+1. **Passkey prompts** with a CDP virtual authenticator (`hasPrf: true`, `hasUserVerification: true`, `isUserVerified: true`): creation with PRF enabled, the two setup `get()` calls, unlock, and refusal when user verification fails (`isUserVerified: false`) or PRF is unavailable (`hasPrf: false`, so the screen offers the password path).
+2. **IndexedDB persistence across a reload:** create the vault and keys, reload, unlock again (passkey and password), and the keys are still there and still open.
+3. **A stale second-tab write is refused:** two pages on the same origin; tab B changes a record (for example confirms a registration); tab A's write based on its earlier read fails with `CONFLICT` and the screen asks to reload. Nothing is overwritten.
+4. **Back/forward cache restore comes back locked:** unlock, navigate away, go back (`page.goBack()`, with bfcache-eligible pages); the vault is locked and asks to unlock again. Also: switching tabs does not lock, and 5 idle minutes do (with Playwright's clock control).
 
 ## Minimum tests
 
