@@ -3,8 +3,9 @@
  * keystore. Private keys never enter this Node process or its environment: cast decrypts the keystore
  * itself and asks for the password on the terminal.
  *
- * `--from` is always passed, so cast refuses to sign if the keystore doesn't belong to the expected
- * address (checked on `make fork`: "The specified sender ... does not match").
+ * `--from` is always passed. `cast send` refuses if the keystore doesn't belong to that address (checked
+ * on `make fork`: "The specified sender ... does not match"), but `cast wallet sign` ignores it (cast
+ * 1.10.1), so every typed-data signature is also checked by recovery (lacre-e2e.ts does this).
  */
 import { spawnSync } from "node:child_process";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
