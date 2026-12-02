@@ -47,3 +47,13 @@ export {
   type Argon2idParams,
 } from './kdf.ts';
 export { verifyInvoiceSignature, type VerifyInvoiceSignatureInput } from './verify.ts';
+export {
+  DESCRIPTION_MAX_CODE_POINTS,
+  INVOICE_TEXT_KIND,
+  INVOICE_TEXT_VERSION,
+  InvoiceTextError,
+  decodeInvoiceText,
+  encodeInvoiceText,
+  type InvoiceText,
+  type InvoiceTextErrorCode,
+} from './invoice-text.ts';

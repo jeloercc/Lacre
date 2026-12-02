@@ -6,3 +6,4 @@ export * from "./anvil.ts";
 export * from "./lacre.ts";
 export * from "./lacre-registry.ts";
 export * from "./lacre-invoice.ts";
+export * from "./lacre-pay.ts";
