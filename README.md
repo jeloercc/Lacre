@@ -1,309 +1,273 @@
-# Aevum Starter Kit
+# Lacre
 
-Everything you need to build and demo a stablecoin app on **QDay Aevum testnet** (chain `44005`):
+**Post-quantum encrypted and signed invoices, paid in tUSD8 on QDay's Aevum testnet, with an AI agent that can only pay within limits set on-chain.**
 
-- **Contracts (Foundry):** `Checkout.sol`, a minimal pay-per-order contract with two payment modes, plus tests that run against the real tUSD8 on a local fork.
-- **Web app (Next.js):** a setup checker, a checkout with standard and gasless payments, on-chain receipts and an activity feed. Connect with MetaMask, Rabby, any browser wallet, or WalletConnect.
-- **TypeScript examples:** sign and relay a gasless payment, read events past the 1,000-block log limit, and check a wallet's setup.
-- **`@aevum-kit/aevum`:** chain config, ABIs and helpers shared by all of the above. Import it in your own code.
+Built for Aevum Builder Challenge #1 (DoraHacks), track **Invoice Payments**, with an agent component.
 
-Fork it, rename `Checkout` into whatever you're building (an invoice, a ticket, payroll, a pledge), and keep the plumbing.
-
-> **Judging counts activity on Aevum.** Contracts, payments and transfers must happen on Aevum testnet. Settling only on another chain (for example x402 on Base) doesn't count.
-
----
+| | |
+| --- | --- |
+| Network | Aevum testnet, chain `44005`, RPC `https://rpc-test.qday.info`, explorer https://explorer-test.qday.info |
+| Payment token | tUSD8 `0x456569838f1d43009A91ebA4263147Afd7233483` (6 decimals, EIP-3009) |
+| Lacre contract on Aevum | **Pending.** Not deployed yet: waiting for test funds (see [Status](#status)) |
+| Transactions on Aevum | **Pending:** added here after the first end-to-end run on Aevum |
+| Live web app | **Pending:** published after the Aevum deployment |
 
 ## Contents
 
-- [Quickstart (5 minutes, no funds needed)](#quickstart-5-minutes-no-funds-needed)
-- [Network details](#network-details)
-- [Get test tokens](#get-test-tokens)
-- [Deploy to Aevum testnet](#deploy-to-aevum-testnet)
-- [Deploy the web app to Vercel](#deploy-the-web-app-to-vercel)
-- [How the checkout works](#how-the-checkout-works)
-- [Things that differ from Ethereum](#things-that-differ-from-ethereum)
-- [Project layout](#project-layout)
-- [Commands](#commands)
-- [Submitting your project](#submitting-your-project)
-- [FAQ](#faq)
+- [The problem, and why post-quantum](#the-problem-and-why-post-quantum)
+- [What Lacre does](#what-lacre-does)
+- [Architecture](#architecture)
+- [Core workflows](#core-workflows)
+- [Security model and honest limits](#security-model-and-honest-limits)
+- [Run it locally (judges)](#run-it-locally-judges)
+- [The payment agent (MCP)](#the-payment-agent-mcp)
+- [Configuration](#configuration)
+- [How Aevum is used](#how-aevum-is-used)
+- [Tests](#tests)
+- [Known constraints](#known-constraints)
+- [Roadmap](#roadmap)
+- [Status](#status)
+- [Technologies](#technologies)
+- [Attribution and license](#attribution-and-license)
 
----
+## The problem, and why post-quantum
 
-## Quickstart (5 minutes, no funds needed)
+An invoice says who is owed what, for what, and by when. On a public chain it is usually either off-chain (a PDF and a server that can lose or alter it) or public (anyone can read it). Signatures on it are ECDSA or RSA, which a large quantum computer breaks; encrypted data recorded today can be stored and decrypted later ("harvest now, decrypt later"). An invoice on a permanent ledger must stay private and authentic for its whole life, not only until quantum computers arrive.
 
-You need [Node 22+](https://nodejs.org), [pnpm](https://pnpm.io/installation) and [Foundry](https://book.getfoundry.sh/getting-started/installation) (`foundryup`).
+Lacre keeps the invoice on Aevum, but readable only by its payer and provably written by its merchant, with post-quantum algorithms:
 
-```bash
-git clone --recursive https://github.com/qday-io/aevum-starter-kit.git
-cd aevum-starter-kit
-make install          # Solidity libs + JS packages
-make check            # build, Shanghai opcode check, unit tests, fork tests
+- **Encryption:** X-Wing (X25519 + ML-KEM-768 hybrid) to the payer's registered key.
+- **Signature:** ML-DSA-65 (FIPS 204) by the merchant, over the chain, contract, invoice id, payer, amount and ciphertext hash.
+
+Honest scope: the invoice's content and authorship are post-quantum today. The paying wallet is still an ECDSA account, as on every EVM chain, until QDay's Phase 2 brings native post-quantum accounts.
+
+## What Lacre does
+
+1. **Keys:** each person creates an X-Wing key (to receive invoices) and, if they sell, an ML-DSA-65 key (to sign them), and publishes the public keys in Lacre's on-chain registry, with versions, rotation and revocation.
+2. **Merchant:** writes an invoice, which is padded to 1 KB blocks, encrypted to the payer's key, signed, and published in a contract event. The contract stores only 3 storage slots per invoice.
+3. **Customer:** opens the invoice, sees it verified against the merchant's registered key, reviews merchant, amount and due date, and pays with one EIP-3009 signature. The contract moves exactly the stored amount to the merchant in the same transaction.
+4. **Agent:** an MCP server lets an AI assistant pay invoices addressed to its own wallet, only within a mandate its owner sets on-chain: allowed merchants, a per-invoice cap, a daily cap, an expiry and permanent revocation. The model only chooses an invoice id; it never sees the invoice's text.
+
+## Architecture
+
+```mermaid
+flowchart LR
+  subgraph Browser["Web app (static, no server)"]
+    UI[4 screens: Keys, Merchant, Pay, Receipts]
+    Vault[Vault: passkey PRF or Argon2id, AES-256-GCM]
+    Crypto1[lacre-crypto: seal / open]
+  end
+  subgraph Agent["lacre-mcp (stdio, on the owner's machine)"]
+    Tool[lacre_pay_invoice]
+    Crypto2[lacre-crypto: open]
+    Cast[Foundry cast: signs and sends]
+  end
+  Wallet[Injected wallet]
+  Claude[Claude Desktop]
+  subgraph Aevum["Aevum testnet (chain 44005)"]
+    Lacre[Lacre contract: key registry, invoices, payments, mandates]
+    TUSD8[tUSD8, EIP-3009]
+  end
+  UI --> Vault --> Crypto1
+  UI -->|sign / send, legacy tx| Wallet --> Lacre
+  Claude -->|invoice id only| Tool --> Crypto2
+  Tool --> Cast --> Lacre
+  Lacre -->|receiveWithAuthorization| TUSD8
+  UI -.->|reads via RPC| Lacre
+  Tool -.->|reads via RPC| Lacre
 ```
 
-Run the whole app against a **local copy of Aevum**, with the real tUSD8 and free test balances:
+| Part | Path | What it is |
+| --- | --- | --- |
+| Contract | `contracts/src/lacre/` | `Lacre.sol` (invoices and payment), `LacreKeyRegistry.sol`, `LacreMandates.sol`, `LacreTypes.sol`. Foundry, Shanghai EVM. |
+| Crypto package | `packages/lacre-crypto/` | `seal` and `open` on top of `@pqc-sdk/core`: padding, X-Wing, ML-DSA-65, the 184-byte signed message, registry checks, the invoice text schema, the Argon2id parameters. |
+| Chain package | `packages/aevum/` | From the kit: chain config, ABIs, EIP-3009 types, chunked log reads. Lacre adds its generated ABI, the registry and invoice readers, and the payment steps shared by the web app and the agent. |
+| Web app | `web/` | Static Next.js export with a hash-based CSP sent as an HTTP header (`web/vercel.json`). Injected wallets only (EIP-6963), through `viem`. |
+| Agent | `agent/` | `lacre-mcp`, a stdio MCP server with one tool. See [The payment agent](#the-payment-agent-mcp). |
+| Scripts | `examples/`, `tools/` | The end-to-end script (`lacre-e2e.ts`, every signature through `cast`), the Shanghai opcode check, the ABI export, the Argon2id benchmark. |
 
-```bash
-# terminal 1: local copy of Aevum testnet on 127.0.0.1:8555 (chain 440050)
-make fork
+Design decisions, with what was rejected and why: [`docs/context/decisions.md`](docs/context/decisions.md).
 
-# terminal 2: deploy Checkout and give yourself test money
-make deploy-fork                      # prints the Checkout address
-make deal TO=<your wallet address>    # 100 tUSD8 + 10 tQDAY, on the fork only
+## Core workflows
 
-cp web/.env.example web/.env.local
-#   NEXT_PUBLIC_NETWORKS=fork,aevum
-#   NEXT_PUBLIC_CHECKOUT_FORK=<address from deploy-fork>
-#   RELAYER_PRIVATE_KEY=<a test key, see below>   (optional: enables gasless mode)
-make dev                              # http://localhost:3000
+```mermaid
+sequenceDiagram
+  participant M as Merchant (browser)
+  participant L as Lacre contract
+  participant C as Customer (browser) or agent
+  participant T as tUSD8
+  M->>L: read the payer's X-Wing key (registry)
+  M->>M: pad, encrypt to the payer, sign with ML-DSA-65
+  M->>L: createInvoice(salt, payer, amount, ciphertext, signature)
+  L-->>L: store merchant, payer, amount, hash, block; emit the ciphertext and signature
+  C->>L: read the invoice and its event (one query, at the stored block)
+  C->>C: verify against the registry key, decrypt, check the text schema
+  C->>C: sign ReceiveWithAuthorization for exactly the stored amount, to Lacre
+  C->>L: payWithAuthorization(id, validAfter, validBefore, v, r, s)
+  L->>T: receiveWithAuthorization(payer → Lacre)
+  L->>T: transfer(Lacre → merchant)
+  L-->>C: InvoicePaid (contract balance back to zero)
 ```
 
-Use the **Local fork / Aevum testnet** switcher in the app's header. The first time you pick the fork, your wallet offers to add "Aevum fork (local)" as a new network; after that, switching is one click and your real testnet network stays untouched.
+- **Payment rules (contract):** the caller must be the payer; the amount and payer come from storage; the authorization expires at most 1 hour after the payment block; the tokens pass through the contract to the merchant in the same transaction. No `approve` path and no relayer.
+- **Agent mandate (contract):** the agent address first accepts an owner (`acceptOwner`, one time, permanent); only then can that owner call `setMandate`, `setMerchantAllowed` and `revokeMandate`. Every payment from an agent address is checked against it; a revoked or expired mandate keeps blocking.
+- **Cancel:** only the merchant, only while open. Statuses: Open → Paid or Open → Cancelled.
 
-**Why the fork has its own chain ID (440050):** it copies Aevum's state (accounts, balances, tUSD8) but anything you sign there, such as an EIP-3009 authorization or a permit, can't be replayed on the real testnet, and wallets never mix the two up. `make deploy-fork` also deploys from a random address nobody has the key to, so its contract addresses can't be claimed on the real testnet.
+## Security model and honest limits
 
-For a local relayer, any of anvil's [default test accounts](https://book.getfoundry.sh/anvil/#getting-started) works. Those keys are public, so the relayer refuses them on any chain but `make fork` and `make anvil`. When you add `aevum`, put a fresh test wallet's key in `RELAYER_PRIVATE_KEY` instead.
+What protects what, and what doesn't. Full threat models: the vault in [`docs/plans/step-6-web.md`](docs/plans/step-6-web.md) (task 5, section 1) and the agent in [`docs/plans/step-7-agent.md`](docs/plans/step-7-agent.md).
 
-Want an empty chain instead of a fork? `make anvil` + `make deploy-local` deploys a `MockUSD8` (same decimals, EIP-712 domain and EIP-3009 functions as tUSD8) that anyone can mint with `make mint`.
+**Invoices**
+- Only the payer's X-Wing key decrypts an invoice; only the merchant's registered ML-DSA-65 key produces a valid signature, bound to this chain, contract, id, payer, amount and ciphertext. Tampering, a wrong key or a wrong context is rejected (tested in `packages/lacre-crypto`).
+- Padding to 1 KB blocks hides the length of the text; there is no compression.
+- **Limit:** if a payer's key leaks, their past invoices stay readable forever. Rotation protects future invoices only.
 
----
+**Payments**
+- The signed EIP-3009 authorization is for exactly the stored amount, to the Lacre contract, with a nonce bound to the invoice, so it can't be replayed or redirected. The contract's balance is zero after every call (invariant test).
+- **Limit:** the app trusts one RPC. It cross-checks events against storage, and the receipt's `InvoicePaid` log must match what was shown, but an RPC that lies consistently could show a fabricated invoice text. It still can't raise the amount or redirect the funds. The pay screen links the invoice's block on the explorer for an independent check.
 
-## Network details
+**Keys in the browser**
+- Secret keys are encrypted at rest with AES-256-GCM. The main path is a passkey with the WebAuthn PRF extension; the fallback is a password with Argon2id (19 MiB, t=2). An encrypted backup file (Argon2id 19 MiB, t=3; by default a generated 120-bit password) is mandatory when keys are created. The vault auto-locks and wipes keys from memory.
+- Strict CSP (sha256 hashes, no `unsafe-inline` or `unsafe-eval`), no third-party scripts, injected wallets only, chain and account checked before every signature.
+- **Limits:** while unlocked, a malicious extension or an XSS could use the keys; a compromised device can take them; JavaScript can't guarantee memory is wiped; a weak user-chosen password is limited only by Argon2id's cost. The Argon2id parameters were measured only on Safari on a Mac, not on a phone (see decision 6).
 
-| | |
-|---|---|
-| Network | QDay Aevum Testnet |
-| Chain ID | `44005` |
-| RPC | `https://rpc-test.qday.info` (HTTPS only, no WebSocket) |
-| Explorer | https://explorer-test.qday.info |
-| Gas token | tQDAY (18 decimals) |
-| Gas price | about 1 gwei. 1 tQDAY covers hundreds of contract calls. |
-| EVM version | **Shanghai** |
-| tUSD8 | [`0x456569838f1d43009A91ebA4263147Afd7233483`](https://explorer-test.qday.info/address/0x456569838f1d43009A91ebA4263147Afd7233483), 6 decimals, USDC-style (EIP-2612 `permit`, EIP-3009 signed transfers), EIP-712 domain `name: "tUSD8"`, `version: "2"` |
-| Multicall3 | `0xcA11bde05977b3631167028862bE2a173976CA11` |
+**The agent**
+- A prompt-injected model can only call `lacre_pay_invoice` with some invoice id. That invoice must be addressed to the agent, signed by a merchant the mandate allows, within the per-invoice and daily caps, before the expiry, and not revoked. Each is checked in code before signing and again by the contract, and each has a test on the fork. The amount and merchant come from the contract; the invoice's text never reaches the model.
+- The agent's EVM key never enters Node: Foundry `cast` signs with a keystore and a password file. A gas price cap bounds what a lying RPC can make it spend on fees.
+- **Limits:** at rest the agent's keys are protected about as well as the owner's file permissions (plus FileVault). **The mandate limits only payments through Lacre:** whoever holds the agent's EVM key can move its tokens directly, so the agent's balance is the hard limit. An agent that never accepted an owner has no on-chain limits; the agent refuses to pay in that state. The agent's X-Wing key file has no backup.
 
-All of this is in [`packages/aevum/src/chain.ts`](packages/aevum/src/chain.ts) and [`contracts.ts`](packages/aevum/src/contracts.ts).
+**Dependencies**
+- `@pqc-sdk/core` is the author's own SDK, built on the `@noble` libraries. It has no external audit and is not FIPS 140-3 validated.
 
----
+## Run it locally (judges)
 
-## Get test tokens
+Everything runs on **`make fork`**: a local anvil copy of Aevum (chain `440050` on `127.0.0.1:8555`) with the real tUSD8 contract. No funds, accounts or keys are needed.
 
-- **Discord faucet (for Builder Challenge participants):** join the [QDay Discord](https://discord.gg/bYPhjmrSfK), react ✅ in `#verify`, then run `/faucet <your address>`. You get **1 tQDAY + 5 tUSD8**, once per Discord account and once per address. No Ethereum mainnet balance needed.
-- **Web faucet:** https://faucet.qday.info. Check the page for its rules.
-- **Local fork:** `make deal TO=<address>` for unlimited test balances. Nothing leaves your machine.
+Requirements: [Foundry](https://getfoundry.sh) (tested with 1.10.1), Node 26 (`.node-version`), pnpm 10, `openssl`, git.
 
-1 tQDAY is plenty for development: deploying `Checkout` costs well under 0.01 tQDAY.
+```sh
+git clone --recursive https://github.com/jeloercc/Lacre.git lacre && cd lacre
+make install                 # Solidity libraries and JS packages
+make check                   # build, Shanghai check, unit tests, tests against the real tUSD8
 
----
+# terminal 1
+make fork                    # local copy of Aevum on 127.0.0.1:8555 (chain 440050)
 
-## Deploy to Aevum testnet
-
-Keep your deployer key out of files and shell history. Foundry's encrypted keystore asks for the key once and a password each time:
-
-```bash
-cast wallet import aevum-deployer --interactive   # paste the key of a TEST wallet
-cast wallet address --account aevum-deployer      # fund this address from the faucet
-
-make deploy-aevum ACCOUNT=aevum-deployer          # uses real tUSD8; MERCHANT defaults to the deployer
-# MERCHANT=0x... make deploy-aevum ACCOUNT=aevum-deployer   to send payments elsewhere
+# terminal 2
+make deploy-lacre-fork       # prints "Lacre 0x…"
+make e2e-fork LACRE=0x…      # full flow with two throwaway keystores: keys, invoice, verify, decrypt, pay
 ```
 
-Then set `NEXT_PUBLIC_CHECKOUT_AEVUM` in `web/.env.local` and add `aevum` to `NEXT_PUBLIC_NETWORKS`.
+The end-to-end script publishes the merchant's and customer's post-quantum keys, creates a sealed invoice, opens and verifies it, pays it with EIP-3009, and checks the merchant received exactly the amount. Every signature goes through `cast`.
 
-**Putting the web app online:** see [Deploy the web app to Vercel](#deploy-the-web-app-to-vercel). The same settings apply to any other host.
+**The web app on the fork:**
 
-> Use a wallet made only for testing. Never paste a private key into chat, an issue, or a committed file.
-
-**Contract verification:** the explorer's verifier isn't working yet, so `forge verify-contract` will fail for now. Put your contract addresses and a link to the source (the exact commit) in your README and submission instead. The command, for when it's back:
-
-```bash
-forge verify-contract <address> src/Checkout.sol:Checkout --chain-id 44005 \
-  --verifier blockscout --verifier-url https://explorer-test.qday.info/api/
+```sh
+cast block-number --rpc-url http://127.0.0.1:8555   # note it before deploying: the app reads events from there
+make deploy-lacre-fork                               # prints "Lacre 0x…"
+LACRE_FORK_LACRE=0x… LACRE_FORK_DEPLOY_BLOCK=<block> pnpm dev   # http://localhost:3000
+make deal TO=<your wallet address> AMOUNT=50         # tUSD8 and tQDAY for gas, fork only
 ```
 
----
+Add the network to your wallet (chain `440050`, RPC `http://127.0.0.1:8555`). The Playwright suite runs the same four screens automatically: `pnpm --filter web e2e` (with `make fork` running).
 
-## Deploy the web app to Vercel
+**The agent on the fork:** `pnpm --filter @lacre/agent test:fork` (with `make fork` running) deploys a fresh Lacre and runs every payment and refusal case, including the real stdio server.
 
-Deploy your contract first ([above](#deploy-to-aevum-testnet)), then:
+## The payment agent (MCP)
 
-[![Deploy with Vercel](https://vercel.com/button)](https://vercel.com/new/clone?repository-url=https%3A%2F%2Fgithub.com%2Fqday-io%2Faevum-starter-kit&root-directory=web&project-name=aevum-starter-kit&repository-name=aevum-starter-kit&env=NEXT_PUBLIC_NETWORKS%2CNEXT_PUBLIC_CHECKOUT_AEVUM%2CTRUSTED_IP_HEADER&envDefaults=%7B%22NEXT_PUBLIC_NETWORKS%22%3A%22aevum%22%2C%22TRUSTED_IP_HEADER%22%3A%22x-vercel-forwarded-for%22%7D&envDescription=Your%20Checkout%20address%20from%20%60make%20deploy-aevum%60.%20Add%20RELAYER_PRIVATE_KEY%20later%20in%20Project%20Settings%20to%20turn%20on%20gasless%20checkout.&envLink=https%3A%2F%2Fgithub.com%2Fqday-io%2Faevum-starter-kit%23deploy-the-web-app-to-vercel)
+`lacre-mcp` exposes one tool:
 
-The button copies this repo into your GitHub account and creates a Vercel project with **Root Directory** `web`. It asks for:
+```json
+// input: the only field
+{ "invoiceId": "0x…64 hex…" }
 
-| Variable | Value |
-|---|---|
-| `NEXT_PUBLIC_NETWORKS` | `aevum` (prefilled). Keep it to `aevum` online: with `fork` or `local`, visitors get a "Local fork" option that points at *their own* 127.0.0.1. |
-| `NEXT_PUBLIC_CHECKOUT_AEVUM` | Your Checkout address from `make deploy-aevum`. |
-| `TRUSTED_IP_HEADER` | `x-vercel-forwarded-for` (prefilled). The relayer rate-limits on this header, which Vercel sets and visitors can't fake. |
-
-Optional, in **Project Settings → Environment Variables** (then redeploy):
-
-| Variable | Value |
-|---|---|
-| `RELAYER_PRIVATE_KEY` | Turns on gasless checkout. A **fresh** wallet with a little tQDAY, never one that holds anything else, and never an anvil key (the relayer refuses those on Aevum). Mark it Sensitive. |
-| `NEXT_PUBLIC_DEPLOY_BLOCK_AEVUM` | Your deploy block. The Activity page starts scanning there. |
-| `NEXT_PUBLIC_WC_PROJECT_ID` | Enables WalletConnect (mobile wallets). Free at [cloud.reown.com](https://cloud.reown.com). |
-| `NEXT_PUBLIC_REPO_URL` | Your repo, for the Docs page's Source link. |
-
-Doing it by hand instead: **Add New → Project**, import your repo, set **Root Directory** to `web`, add the variables above, and deploy. Keep the whole repo connected (not just `web/`): the app imports `packages/aevum` through the pnpm workspace, and Vercel reads `pnpm-lock.yaml` at the repo root.
-
-> **The relayer's limits live in memory.** On Vercel each function instance has its own copy, so they slow down an attacker but don't stop one. Keep only a little tQDAY in the relayer, and move the limits to a shared store (for example Upstash Redis) if your app gets real traffic.
-
----
-
-## How the checkout works
-
-`Checkout` takes one token and one merchant address. Each `orderId` (any `bytes32`) can be paid once; the money goes straight to the merchant and the `Paid(orderId, payer, amount)` event is the receipt.
-
-**Standard** (two transactions, buyer pays gas):
-
-```
-buyer ── approve(Checkout, amount) ──▶ tUSD8
-buyer ── pay(orderId, amount) ───────▶ Checkout ── transferFrom ──▶ merchant
+// output (structuredContent), when paid
+{
+  "outcome": "paid",
+  "invoiceId": "0x…",
+  "merchant": "0x…",
+  "amount": { "units": "2000000", "tusd8": "2" },
+  "dueDate": "2026-12-31",
+  "reason": null,
+  "transactionHash": "0x…",
+  "explorerUrl": "https://explorer-test.qday.info/tx/0x…"
+}
 ```
 
-**Gasless** (one signature, the buyer needs no tQDAY):
+When refused, `outcome` is `"refused"` and `reason` is one fixed code, such as `NOT_ADDRESSED_TO_AGENT`, `MERCHANT_NOT_ALLOWED`, `OVER_INVOICE_CAP`, `OVER_DAILY_CAP`, `MANDATE_EXPIRED`, `MANDATE_REVOKED`, `INVOICE_INVALID` or `GAS_PRICE_TOO_HIGH`. The invoice's description, raw errors, keys and paths are never returned.
 
-```
-buyer  ── signs ReceiveWithAuthorization(from, to=Checkout, value, validAfter, validBefore, nonce) ── off-chain
-relayer ── payWithAuthorization(orderId, from, amount, …, v, r, s) ──▶ Checkout
-           Checkout ── receiveWithAuthorization ──▶ tUSD8 ──▶ Checkout ──▶ merchant
-```
+Setup, in short (full guide: [`agent/README.md`](agent/README.md)):
 
-Design choices you can reuse:
+1. `agent/scripts/setup.sh --network fork --owner 0x… --lacre 0x…` creates the agent's keystore, password file, X-Wing key and config in `~/.lacre/` (folder 0700, files 0600) and prints the exact `cast send` commands for the next step. It sends nothing.
+2. Run the printed commands from the agent's address: `publishKey` (its X-Wing key) and `acceptOwner` (permanent).
+3. The owner sets the mandate and the allowed merchants on the web app's Receipts screen.
+4. Add the server to Claude Desktop (`command`: the absolute path to `node`; `args`: the absolute path to `agent/src/index.ts`).
 
-- The signed `nonce` must equal `Checkout.authorizationNonce(orderId)`. That binds the signature to one order, so a relayer can't reuse it to mark a different order as paid.
-- `receiveWithAuthorization` (not `transferWithAuthorization`) means only the Checkout can pull the funds, so nobody can front-run the signature into a plain transfer.
-- The contract doesn't know prices. Your app decides what an order costs (`priceOf` in [`web/src/lib/order.ts`](web/src/lib/order.ts)) and checks `paymentOf(orderId)` **and its amount** before delivering.
+## Configuration
 
-The web relayer ([`web/src/app/api/relay/route.ts`](web/src/app/api/relay/route.ts)) pays gas for anyone who calls it, so it has rails. Keep them if you build on it:
+There are no `NEXT_PUBLIC_*` variables and no secrets in environment variables.
 
-- It only calls `payWithAuthorization` on your Checkout, never anything else.
-- It only relays the price your app set for that order. Otherwise anyone could burn your gas with 0.000001 tUSD8 payments.
-- It skips orders that are already paid or already being submitted, and simulates before sending.
-- It refuses anvil's public keys on a real network, caps the signature window at 1 hour, and rate-limits per IP and per payer with a daily cap.
-- **The limits live in memory.** That works for `next start` on one server. On serverless hosts each instance has its own copy, so move them to a shared store (Redis, your database) before going live. Set `TRUSTED_IP_HEADER` to your host's client-IP header (`x-vercel-forwarded-for` on Vercel, `cf-connecting-ip` behind Cloudflare).
+| Where | Name | Meaning |
+| --- | --- | --- |
+| Production network values | `web/src/config/network.ts` | Chain, RPC, explorer, tUSD8, Lacre address and deploy block. Committed code, covered by the build id; a production build ignores environment overrides. The Lacre address stays empty until the Aevum deployment, and the app stays disabled until then. |
+| Web app, `pnpm dev` or test builds only | `LACRE_FORK_LACRE` | The Lacre address on `make fork`. |
+| | `LACRE_FORK_DEPLOY_BLOCK` | The block it was deployed in (event scans start there). |
+| | `LACRE_BUILD=test` | The Playwright build (`pnpm --filter web build:test`, run by `pnpm --filter web e2e`). |
+| Agent | `~/.lacre/agent.json` | `network`, `account`, `lacre` (fork only; on Aevum the address comes from `network.ts`), and the paths of the three key files. |
+| `make e2e-aevum` (owner only) | `LACRE`, `MERCHANT_ADDRESS`, `CUSTOMER_ADDRESS` | Addresses only; every signature uses `cast --account <keystore>`, which asks for the password. |
 
-Known limits of this example contract, worth fixing in yours:
+## How Aevum is used
 
-- **Anyone can pay any order, with any amount.** `pay(orderId, 1)` marks an order as paid for 0.000001 tUSD8, and can front-run the real buyer (whose transaction then reverts with `AlreadyPaid`). Never ship on `isPaid` alone: compare the amount (and the payer, if it matters). For production, key payments by `keccak256(payer, orderId)` or have the merchant sign each quote.
-- Use unguessable order ids (the app uses random 32 bytes). Sequential invoice numbers can be claimed in advance.
-- The merchant is fixed at deploy time, and tokens sent straight to the contract are stuck.
+- **tUSD8 with EIP-3009** (`receiveWithAuthorization`): one signature, submitted by the payer, no `approve`. The token's EIP-712 domain is checked against its own `DOMAIN_SEPARATOR()` before anything is signed.
+- **Shanghai EVM:** the build fails if the bytecode uses a newer opcode (`tools/check-shanghai.mjs`).
+- **Legacy (type 0) transactions** everywhere, with an explicit chain id and gas price.
+- **`eth_getLogs` limited to 1,000 blocks:** the contract stores each invoice's block, so its event is read with one query.
+- **Measured on `make fork`:** `createInvoice` with a 1-block invoice used 239,233 gas (0.80% of Aevum's 30,000,000 block gas limit); publishing an ML-DSA-65 key 157,552; an X-Wing key 133,353; a payment 114,605.
+- **ERC-8004:** QDay's registry is not open for this challenge, so Lacre has its own key registry (decision 2).
 
-Code to read, in order:
+## Tests
 
-1. [`contracts/src/Checkout.sol`](contracts/src/Checkout.sol)
-2. [`contracts/test/Checkout.t.sol`](contracts/test/Checkout.t.sol): every rule above as a test
-3. [`contracts/test/fork/AevumFork.t.sol`](contracts/test/fork/AevumFork.t.sol): the same flows against the real tUSD8
-4. [`examples/src/pay-gasless.ts`](examples/src/pay-gasless.ts): sign + relay in about 40 lines
-5. [`web/src/app/checkout/page.tsx`](web/src/app/checkout/page.tsx): both modes in the UI
+| Command | What it covers |
+| --- | --- |
+| `make test` | Contract unit tests, one per rejection case, plus a zero-balance invariant. |
+| `make test-fork` | The contracts against the real tUSD8, on a fork of Aevum. |
+| `pnpm -r test` | `lacre-crypto` (round trip, tampering, wrong key, wrong context, registry checks), the chain package, the web app's logic (vault, backup, pay, CSP) and the agent's pure tests. |
+| `pnpm --filter @lacre/agent test:fork` | The agent on `make fork`: one valid payment and every refusal in its threat model. |
+| `pnpm --filter web e2e` | Playwright on `make fork`: the four screens with a virtual passkey. |
 
----
+CI runs every command above except the Playwright suite, on every push. The fork tests run when the Aevum RPC answers, and a failure then fails CI; if the RPC doesn't answer, CI shows a warning instead.
 
-## Things that differ from Ethereum
+## Known constraints
 
-| | What happens | What to do |
-|---|---|---|
-| **Shanghai EVM** | Cancun opcodes (`MCOPY`, `TSTORE`/`TLOAD`, blob ops) don't exist. Code compiled for Cancun deploys fine, then reverts with `invalid opcode`. | Keep `evm_version = "shanghai"` in `foundry.toml` (already set). `make build` runs [`tools/check-shanghai.mjs`](tools/check-shanghai.mjs) to catch it. Don't use OpenZeppelin's `*Transient` contracts. |
-| **anvil hides it** | A plain `anvil --fork-url` runs Cancun, so bad bytecode passes local tests. | Always add `--hardfork shanghai` (the Makefile does). |
-| **1,000-block log limit** | `eth_getLogs` over more than 1,000 blocks fails. | Use `getLogsChunked` from `@aevum-kit/aevum`. Store your deploy block and start from there. |
-| **No WebSocket RPC** | `watchContractEvent` over WS won't connect. | Poll over HTTPS (viem's default for `http()` transports). |
-| **Explorer verification** | Not working yet. | See [Deploy](#deploy-to-aevum-testnet). |
-| **Legacy transactions** | The kit's scripts and relayer send legacy (type 0) transactions, the same as QDay's own faucet. | `--legacy` in `forge script`, `type: "legacy"` in viem. |
+- The Lacre contract is not on Aevum yet (see [Status](#status)).
+- One recipient per invoice: an owner and their agent can't both read the same invoice.
+- The paying wallet is ECDSA until QDay's Phase 2; Lacre doesn't use QDay's `pq_` function convention because its signature format is not published (decision 5).
+- The agent runs on the owner's machine (stdio); it is not a hosted service.
+- Daily caps use the fixed UTC day: an agent can spend up to twice its daily cap within minutes across 00:00 UTC (accepted).
+- The worst-case invoice (16 blocks, about 21 KB of calldata, roughly 600,000 gas) is estimated, not measured.
 
----
+## Roadmap
 
-## Project layout
+- Deploy to Aevum and record the end-to-end run's transactions here.
+- Multi-recipient encryption, so an owner and their agent can both read an invoice.
+- Migrate to QDay's `pq_` convention once its Phase 2 signature format is published.
+- Post-quantum wallets for payers and agents when Aevum supports them.
 
-```
-contracts/            Foundry project
-  src/Checkout.sol      the example contract
-  src/mocks/MockUSD8.sol  local tUSD8 stand-in (anyone can mint)
-  test/                 unit tests + test/fork (real tUSD8 on a fork)
-  script/Deploy.s.sol   deploys to anvil, a fork or Aevum
-packages/aevum/       chain config, ABIs, EIP-3009 typed data, getLogsChunked
-web/                  Next.js app (wagmi + RainbowKit)
-  src/app/page.tsx        Setup check
-  src/app/checkout/       standard + gasless checkout
-  src/app/receipts/       receipt read from the chain
-  src/app/activity/       Paid events, read in 1,000-block chunks
-  src/app/api/relay/      gasless relayer (server-side)
-  src/app/globals.css     every color and font; edit to rebrand
-examples/             runnable TypeScript scripts
-tools/check-shanghai.mjs  fails the build on Cancun-only opcodes
-LICENSE, NOTICE.md     MIT license and third-party licenses
-```
+## Status
 
----
+| Step | State |
+| --- | --- |
+| Contracts, crypto package, web app, agent | Built and tested on `make fork`. |
+| Deployment to Aevum | **Pending.** Neither faucet works for our accounts (the Discord faucet requires a 30-day-old account; the web faucet requires mainnet holdings); test funds were requested from the QDay team on 2026-11-30. |
+| End-to-end run on Aevum, live app, agent test from Claude Desktop | **Pending**, after the deployment. |
 
-## Commands
+## Technologies
 
-```
-make install        Fetch Solidity libs and JS packages
-make build          Compile contracts and check they are Shanghai-safe
-make test           Unit tests (local, no network)
-make test-fork      Tests against the real tUSD8 on a local fork of Aevum
-make check          Build, tests and typecheck (CI also runs pnpm build)
-make anvil          Empty local chain (31337) with Aevum's EVM rules
-make fork           Local copy of Aevum testnet on 127.0.0.1:8555 (chain 440050)
-make deploy-local   Deploy MockUSD8 + Checkout to `make anvil`
-make deploy-fork    Deploy Checkout (real tUSD8) to `make fork`
-make deploy-aevum   Deploy Checkout to Aevum testnet (ACCOUNT=<keystore>)
-make mint           `make anvil` only: mint MockUSD8 (TO=, CHECKOUT=, AMOUNT=)
-make deal           `make fork` only: give TO tUSD8 and tQDAY
-make dev            Start the web app on http://localhost:3000
-```
+Solidity and Foundry (Shanghai EVM), OpenZeppelin Contracts, TypeScript on Node 26, `viem`, `@pqc-sdk/core` (X-Wing, ML-DSA-65) and `@noble/hashes` (Argon2id, HKDF), Next.js 16 static export, React 19, WebAuthn PRF and WebCrypto, the Model Context Protocol TypeScript SDK, Playwright, GitHub Actions, Vercel.
 
-Examples (copy `examples/.env.example` to `examples/.env` first):
+## Attribution and license
 
-```bash
-pnpm example check-setup      # chain, block, gas price and balances of ADDRESS
-pnpm example pay-gasless      # BUYER_KEY signs, RELAYER_KEY submits
-pnpm example read-payments    # every Paid event, 1,000 blocks at a time
-```
-
----
-
-## Submitting your project
-
-Make it easy for judges to check your on-chain activity:
-
-- Contract addresses on Aevum testnet (`44005`), with explorer links.
-- A link to the exact commit you deployed.
-- A few transaction hashes that show your app working (the receipt page and the activity page show them).
-- A short demo video or a live URL.
-
-Read the official rules on the DoraHacks challenge page. They win over anything here.
-
-### Licenses and credit
-
-The organizers confirmed that boilerplate, scaffolding and templates are allowed, as long as their license permits the use. This kit is MIT licensed, so you can build on it.
-
-- Put a permissive open-source license on your repo, usually MIT or Apache 2.0.
-- If you start from this kit, keep its `LICENSE` file (or its copyright notice) and say so in your README, for example: "Based on Aevum Starter Kit (MIT, PQA Labs)".
-- Keep the original copyright and license headers in any file you copy from another project.
-- Put a short comment above any code snippet you borrow, naming the source repo, author and license.
-- List your third-party dependencies and their licenses in your README or a `NOTICE` file. [NOTICE.md](NOTICE.md) shows one way to do it.
-- If you copy a whole directory or library, keep its original `LICENSE` file in that folder.
-
----
-
-## FAQ
-
-**Do I have to use `Checkout`?** No. It's an example. Keep the parts you need (`packages/aevum`, the chunked log reader, the setup checker) and replace the rest.
-
-**Can I use account abstraction?** It isn't required for this challenge, and there's no officially supported bundler or paymaster. A normal wallet plus tUSD8 payments is enough. To spare users gas, use the gasless checkout in this kit (EIP-3009 with a relayer). For budgets, limits, expiry and revoke, write them into your own contract. You can deploy your own ERC-4337 setup if you want to, but the team won't support or debug it.
-
-**Can I use Hardhat?** Yes. Set `evmVersion: "shanghai"` in the Solidity settings, and `hardfork: "shanghai"` for the Hardhat network.
-
-**My transaction fails with `invalid opcode`.** You compiled for Cancun. See [Things that differ from Ethereum](#things-that-differ-from-ethereum).
-
-**`eth_getLogs` errors on a big range.** Split it into 1,000-block chunks with `getLogsChunked`.
-
-**Where do I ask for help?** In the [QDay Discord](https://discord.gg/bYPhjmrSfK)'s Builder Challenge channels (verify first to see them), Monday to Friday, 10:00 to 18:00 HKT.
-
-**`pnpm audit` reports high advisories in `zod` and `decode-uri-component`.** Both come in through WalletConnect (`@reown/appkit-wallet` pins `zod` 3.22.4; `@walletconnect/utils` 2.21 uses `query-string`). They run only in the browser, are only reached when you set `NEXT_PUBLIC_WC_PROJECT_ID`, and at worst slow down the user's own tab. The relay route doesn't load them. The fix is upstream: RainbowKit moving to wagmi 3 brings WalletConnect 2.26, which drops `query-string`. Forcing newer versions with `pnpm.overrides` swaps in major versions WalletConnect wasn't tested with, so the kit doesn't.
-
----
-
-MIT licensed, © 2026 PQA Labs. See [LICENSE](LICENSE). Third-party licenses are listed in [NOTICE.md](NOTICE.md).
+- **Aevum Starter Kit:** Lacre starts from the [Aevum Starter Kit](https://github.com/qday-io/aevum-starter-kit) (MIT, © 2026 PQA Labs) at commit `e87bcff`, with its git history kept; Lacre's work is in the commits after it. From the kit: the Foundry and pnpm setup, `packages/aevum` (chain config, EIP-3009 helpers, chunked logs), the Shanghai check and the Next.js base. The kit's `Checkout` example contract and scripts are still in the repository but are not part of Lacre.
+- **pqc-sdk:** the post-quantum primitives come from [`@pqc-sdk/core`](https://github.com/jeloercc/pqc-sdk), the author's own SDK, published before the challenge and used as a dependency. The agent's structure follows that repository's MCP server.
+- **Third-party notices:** [`NOTICE.md`](NOTICE.md) lists every dependency Lacre adds, with its version and license.
+- **License:** MIT, see [`LICENSE`](LICENSE) (the kit's license, kept unchanged).

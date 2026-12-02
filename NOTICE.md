@@ -21,10 +21,19 @@ Versions and licenses were read from each package's own `package.json`.
 | @noble/curves | 2.4.0 | MIT | via @pqc-sdk/core | packages/lacre-crypto | https://github.com/paulmillr/noble-curves |
 | @noble/ciphers | 2.4.0 | MIT | via @pqc-sdk/core | packages/lacre-crypto | https://github.com/paulmillr/noble-ciphers |
 | @types/node | 22.10.0 | MIT | direct (dev) | packages/lacre-crypto | https://github.com/DefinitelyTyped/DefinitelyTyped |
+| @types/node | 22.20.5 | MIT | direct (dev) | web, agent, packages/aevum | https://github.com/DefinitelyTyped/DefinitelyTyped |
+| @modelcontextprotocol/sdk | 1.32.2 | MIT | direct | agent | https://github.com/modelcontextprotocol/typescript-sdk |
+| zod | 4.6.7 | MIT | direct | agent | https://github.com/colinhacks/zod |
+| @playwright/test | 1.65.1 | Apache-2.0 | direct (dev) | web (end-to-end tests) | https://github.com/microsoft/playwright |
+| esbuild | 0.28.2 | MIT | direct (dev) | tools/argon2-bench (own lockfile, outside the workspace) | https://github.com/evanw/esbuild |
+| @noble/hashes | 2.4.0 | MIT | direct | tools/argon2-bench (own lockfile) | https://github.com/paulmillr/noble-hashes |
+| ws | 8.23.1 | MIT | via viem; pinned by an override in the root `package.json` (GHSA-37g9-w4hg-h9qr) | all | https://github.com/websockets/ws |
 | undici-types | 6.20.0 | MIT | via @types/node (dev) | packages/lacre-crypto | https://github.com/nodejs/undici |
 
 `@pqc-sdk/core` is the author's own SDK, published before the challenge and used here as a dependency.
 It has no external audit and is not FIPS 140-3 validated.
+
+The agent's structure (one tool, handlers, keystore checks) follows `packages/mcp-server/src/` in the author's `pqc-sdk` repository; no code was copied from it.
 
 Lacre also uses `viem`, `tsx` and `typescript` at the kit's versions (listed below). The Lacre web app removed
 the kit's `@rainbow-me/rainbowkit`, `wagmi` and `@tanstack/react-query` (injected wallets only, through `viem`)
@@ -49,7 +58,7 @@ their own LICENSE files, and the JavaScript packages are installed from npm.
 |---|---|---|---|
 | next | 16.4.6 | MIT | web |
 | react, react-dom | 19.2.0 | MIT | web |
-| viem | 2.57.12 | MIT | web, examples, packages/aevum |
+| viem | 2.57.12 | MIT | web, examples, packages/aevum, agent |
 | tsx | 4.23.15 | MIT | examples (dev) |
 | typescript | 5.9.3 | Apache-2.0 | all (dev) |
 
