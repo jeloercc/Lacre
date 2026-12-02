@@ -41,6 +41,8 @@ test("the server lists exactly one tool, whose only input is the invoice id", as
   assert.deepEqual(tool!.inputSchema.required, ["invoiceId"]);
   assert.deepEqual(Object.keys(tool!.outputSchema?.properties ?? {}).sort(), [...PAY_RESULT_KEYS].sort());
   assert.equal(tool!.annotations?.readOnlyHint, false);
+  assert.equal(tool!.annotations?.destructiveHint, true, "it moves funds");
+  assert.equal(tool!.annotations?.idempotentHint, undefined);
   assert.equal(tool!.annotations?.openWorldHint, true);
 });
 
@@ -62,10 +64,14 @@ test("summaries say what happened, from the fields only", () => {
     summarize(PAID),
     `Paid invoice ${ID}: 2 tUSD8 to merchant ${PAID.merchant}, due 2026-12-31. Transaction ${PAID.transactionHash}.`,
   );
-  assert.equal(summarize(REFUSED), `Refused invoice ${ID}: OVER_DAILY_CAP. Nothing was paid.`);
+  assert.equal(summarize(REFUSED), `Refused invoice ${ID}: OVER_DAILY_CAP. No payment was confirmed.`);
   assert.equal(
     summarize({ ...REFUSED, invoiceId: null, merchant: null, amount: null, dueDate: null, reason: "INVALID_ID" }),
-    "Refused: INVALID_ID. Nothing was paid.",
+    "Refused: INVALID_ID. No payment was confirmed.",
+  );
+  assert.equal(
+    summarize({ ...REFUSED, reason: "NOT_CONFIRMED" }),
+    `Refused invoice ${ID}: NOT_CONFIRMED. A transaction may have been sent; check the agent's account on the explorer before trying again.`,
   );
   assert.equal(
     summarize({ ...REFUSED, reason: "NOT_CONFIRMED", transactionHash: PAID.transactionHash }),

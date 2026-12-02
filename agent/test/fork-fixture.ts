@@ -11,6 +11,7 @@ import { fileURLToPath } from "node:url";
 import {
   createPublicClient,
   createWalletClient,
+  erc20Abi as standardErc20Abi,
   getAddress,
   http,
   stringToHex,
@@ -71,7 +72,7 @@ export async function send(from: Address, functionName: string, args: readonly u
   if (receipt.status !== "success") throw new Error(`fixture: ${functionName} reverted`);
 }
 
-async function asImpersonated(address: Address, run: () => Promise<void>): Promise<void> {
+export async function asImpersonated(address: Address, run: () => Promise<void>): Promise<void> {
   await rpc.request({ method: "anvil_impersonateAccount" as never, params: [address] as never });
   try {
     await run();
@@ -182,6 +183,21 @@ export async function createInvoice(fx: Fixture, options: InvoiceOptions): Promi
   if (options.tamper) ciphertext[Math.floor(ciphertext.length / 2)]! ^= 0x01;
   await send(merchant, "createInvoice", [salt, payer, options.amount, toHex(ciphertext), toHex(sealed.signature)]);
   return sealed.invoiceId as Hex;
+}
+
+/** Moves tUSD8 from an unlocked or impersonated account. */
+export async function transferTusd8(from: Address, to: Address, amount: bigint): Promise<void> {
+  const hash = await wallet.writeContract({
+    account: from,
+    chain: aevumFork,
+    address: TUSD8_ADDRESS,
+    abi: standardErc20Abi,
+    functionName: "transfer",
+    args: [to, amount],
+    type: "legacy",
+  });
+  const receipt = await rpc.waitForTransactionReceipt({ hash });
+  if (receipt.status !== "success") throw new Error("fixture: tUSD8 transfer reverted");
 }
 
 export async function tusd8Balance(address: Address): Promise<bigint> {

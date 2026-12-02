@@ -38,7 +38,7 @@ import {
   type LacreInvoiceRecord,
   type PaymentPlan,
 } from "@aevum-kit/aevum";
-import { LacreCryptoError, decodeInvoiceText, open, type SecretKey } from "@lacre/crypto";
+import { LacreCryptoError, decodeInvoiceText, open, type KeyRegistryReader, type SecretKey } from "@lacre/crypto";
 import type { AgentConfig } from "./config.ts";
 import { AgentSetupError } from "./files.ts";
 import type { AgentSigner } from "./signer.ts";
@@ -59,6 +59,7 @@ export type RefusalReason =
   | "OVER_DAILY_CAP"
   | "INSUFFICIENT_TUSD8"
   | "INSUFFICIENT_GAS"
+  | "GAS_PRICE_TOO_HIGH"
   | "CONTRACT_REFUSED"
   | "RPC_UNAVAILABLE"
   | "SIGNING_FAILED"
@@ -98,6 +99,13 @@ export interface PayHandlerDeps {
 }
 
 export const RECEIPT_TIMEOUT_MS = 120_000;
+
+/**
+ * The highest gas price the agent will pay (security review M2). Measured on Aevum on 2026-12-01:
+ * eth_gasPrice 1 gwei on every reading (base fee 7 wei). The cap is 10x that: at PAY_GAS_LIMIT
+ * (250,000) one payment costs at most 0.0025 tQDAY, whatever the RPC claims. See agent/README.md.
+ */
+export const MAX_GAS_PRICE = 10_000_000_000n;
 
 /** Contract custom errors that a pre-send simulation can surface, as refusal reasons. */
 const REVERT_REASONS: Readonly<Record<string, RefusalReason>> = {
@@ -173,18 +181,31 @@ async function readInvoice(deps: PayHandlerDeps, id: Hex): Promise<LacreInvoiceR
   }
 }
 
-/** Verifies and decrypts; returns only the due date. The plaintext is zeroed before returning. */
+/**
+ * Verifies and decrypts; returns only the due date. The plaintext is zeroed before returning.
+ * The merchant's registry key is read first (security review L4), so the X-Wing secret is not held
+ * across RPC calls; open() still checks that the record is for this merchant and version.
+ */
 async function openDueDate(deps: PayHandlerDeps, record: LacreInvoiceRecord): Promise<string> {
+  const invoice = onChainInvoice(record);
+  let merchantKey: Awaited<ReturnType<KeyRegistryReader["signingKey"]>>;
+  try {
+    merchantKey = await lacreRegistry(deps.rpc, deps.config.lacre).signingKey(invoice.merchant, invoice.signingKeyVersion);
+  } catch (error: unknown) {
+    if (error instanceof LacreCryptoError) throw new Refusal(error.code === "KEY_REVOKED" ? "MERCHANT_KEY_REVOKED" : "INVOICE_INVALID");
+    throw error;
+  }
+  const prefetched: KeyRegistryReader = { signingKey: async () => merchantKey };
   let plaintext: Uint8Array;
   try {
     plaintext = await deps.withXwingSecret((secret) =>
       open({
         chainId: BigInt(deps.config.chainId),
         contract: deps.config.lacre,
-        invoice: onChainInvoice(record),
+        invoice,
         ciphertext: hexToBytes(record.ciphertext),
         signature: hexToBytes(record.signature),
-        registry: lacreRegistry(deps.rpc, deps.config.lacre),
+        registry: prefetched,
         payerSecretKey: secret,
       }),
     );
@@ -229,8 +250,36 @@ function payArgs(plan: PaymentPlan, signature: Hex) {
   return [plan.invoiceId, 0n, plan.validBefore, recoveryId < 27 ? recoveryId + 27 : recoveryId, r, s] as const;
 }
 
+/**
+ * One gas price for the whole payment (security review M2): at most MAX_GAS_PRICE, and the agent's
+ * tQDAY must cover it at PAY_GAS_LIMIT. The same price is then sent.
+ */
+async function gasPriceToUse(deps: PayHandlerDeps): Promise<bigint> {
+  const [gasPrice, balance] = await Promise.all([deps.rpc.getGasPrice(), deps.rpc.getBalance({ address: deps.config.account })]);
+  if (gasPrice <= 0n || gasPrice > MAX_GAS_PRICE) throw new Refusal("GAS_PRICE_TOO_HIGH");
+  if (balance < gasPrice * PAY_GAS_LIMIT) throw new Refusal("INSUFFICIENT_GAS");
+  return gasPrice;
+}
+
+/**
+ * After a failed send (security review M3): cast may have broadcast before failing. If the invoice now
+ * shows as paid, or the agent's pending nonce moved, report NOT_CONFIRMED instead of "nothing sent".
+ */
+async function sendFailure(deps: PayHandlerDeps, invoiceId: Hex, nonceBefore: number): Promise<Refusal> {
+  try {
+    const [invoice, nonce] = await Promise.all([
+      deps.rpc.readContract({ address: deps.config.lacre, abi: lacreAbi, functionName: "invoiceOf", args: [invoiceId] }),
+      deps.rpc.getTransactionCount({ address: deps.config.account, blockTag: "pending" }),
+    ]);
+    if (invoice.status !== LACRE_INVOICE_STATUS.open || nonce !== nonceBefore) return new Refusal("NOT_CONFIRMED");
+    return new Refusal("SIGNING_FAILED");
+  } catch {
+    return new Refusal("NOT_CONFIRMED");
+  }
+}
+
 /** Signs, simulates, sends through cast, and confirms on our RPC. Returns the transaction hash. */
-async function signAndSend(deps: PayHandlerDeps, plan: PaymentPlan): Promise<Hex> {
+async function signAndSend(deps: PayHandlerDeps, plan: PaymentPlan, gasPrice: bigint): Promise<Hex> {
   const { rpc, config, signer } = deps;
   let signature: Hex;
   try {
@@ -243,12 +292,12 @@ async function signAndSend(deps: PayHandlerDeps, plan: PaymentPlan): Promise<Hex
   // the Lacre ABI decodes the contract's custom error into a refusal reason.
   await rpc.simulateContract({ account: config.account, address: config.lacre, abi: lacreAbi, functionName: "payWithAuthorization", args, gas: PAY_GAS_LIMIT });
   const data = encodeFunctionData({ abi: lacreAbi, functionName: "payWithAuthorization", args });
-  const gasPrice = await rpc.getGasPrice();
+  const nonceBefore = await rpc.getTransactionCount({ address: config.account, blockTag: "pending" });
   let hash: Hex;
   try {
     hash = await signer.sendLegacy({ rpcUrl: config.rpcUrl, chainId: config.chainId, to: config.lacre, data, gasLimit: PAY_GAS_LIMIT, gasPrice });
   } catch {
-    throw new Refusal("SIGNING_FAILED");
+    throw await sendFailure(deps, plan.invoiceId, nonceBefore);
   }
   let receipt;
   try {
@@ -284,11 +333,14 @@ async function payOnce(deps: PayHandlerDeps, input: unknown, known: Known): Prom
   known.amount = { units: record.amount.toString(), tusd8: formatUnits(record.amount, TUSD8_DECIMALS) };
   if (!isAddressEqual(record.payer, config.account)) throw new Refusal("NOT_ADDRESSED_TO_AGENT");
   if (record.status !== LACRE_INVOICE_STATUS.open) throw new Refusal("NOT_OPEN");
-  known.dueDate = await openDueDate(deps, record);
+  // Storage-only checks before any decryption (security review L1): an attacker's invoice costs no
+  // decryption, and its text never reaches a refusal.
   await checkMandate(deps, record);
+  known.dueDate = await openDueDate(deps, record);
   await checkBeforeSigning({ rpc, lacre: config.lacre, token: config.tusd8, payer: config.account, invoiceId: id, amount: record.amount });
+  const gasPrice = await gasPriceToUse(deps);
   const plan = await preparePayment({ rpc, lacre: config.lacre, token: config.tusd8, chainId: BigInt(config.chainId), record });
-  return signAndSend(deps, plan);
+  return signAndSend(deps, plan, gasPrice);
 }
 
 /** Builds the tool's handler. Calls are queued: one payment at a time. */

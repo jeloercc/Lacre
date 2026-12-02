@@ -139,3 +139,15 @@ test("bad inputs are refused before cast runs", async () => {
     isCode("SEND_FAILED"),
   );
 });
+
+test("the key files are checked again before every use: a password file loosened after start stops signing and sending", async () => {
+  const s = signer();
+  chmodSync(passwordFile, 0o644);
+  try {
+    await assert.rejects(s.signTypedData(TYPED_DATA), isCode("SIGNING_FAILED"));
+    await assert.rejects(s.sendLegacy({ rpcUrl: RPC, chainId: 440050, to: address, data: "0x", gasLimit: 21_000n, gasPrice: 1n }), isCode("SEND_FAILED"));
+  } finally {
+    chmodSync(passwordFile, 0o600);
+  }
+  assert.match(await s.signTypedData(TYPED_DATA), /^0x[0-9a-f]{130}$/i);
+});

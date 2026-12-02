@@ -16,7 +16,7 @@ export interface SetupTarget {
   readonly chainId: number;
 }
 
-const usage = "usage: setup.ts preflight|finish --network fork|aevum [--lacre 0x...] [--account 0x... --dir <path>]";
+const usage = "usage: setup.ts preflight|finish --network fork|aevum --owner 0x... [--lacre 0x...] [--account 0x... --dir <path>]";
 
 function options(argv: readonly string[]): Map<string, string> {
   const map = new Map<string, string>();
@@ -74,8 +74,11 @@ export async function createXwingKey(path: string): Promise<string> {
   return stringToHex(serializePublicKey(pair.publicKey));
 }
 
-function nextSteps(target: SetupTarget, account: Address, dir: string, publicKeyHex: string): string {
-  const wallet = `--legacy --rpc-url ${target.rpcUrl} --from ${account} --keystore ${join(dir, "agent-evm.keystore")} --password-file ${join(dir, "agent-evm.password")}`;
+/** Single-quotes a path for the printed shell commands. */
+const quote = (path: string): string => `'${path.replaceAll("'", `'\\''`)}'`;
+
+function nextSteps(target: SetupTarget, account: Address, owner: Address, dir: string, publicKeyHex: string): string {
+  const wallet = `--legacy --rpc-url ${target.rpcUrl} --from ${account} --keystore ${quote(join(dir, "agent-evm.keystore"))} --password-file ${quote(join(dir, "agent-evm.password"))}`;
   const fund =
     target.network === "fork"
       ? `make deal TO=${account} AMOUNT=20`
@@ -88,8 +91,8 @@ function nextSteps(target: SetupTarget, account: Address, dir: string, publicKey
     `1. Fund the agent: ${fund}`,
     "2. Publish the agent's X-Wing key (kind 0 = encryption):",
     `   cast send ${target.lacre} "publishKey(uint8,bytes)" 0 ${publicKeyHex} ${wallet}`,
-    "3. Accept the owner who will set the mandate (one time, permanent):",
-    `   cast send ${target.lacre} "acceptOwner(address)" <OWNER_ADDRESS> ${wallet}`,
+    `3. Accept ${owner} as the owner who sets the mandate. One time and permanent: check the address first.`,
+    `   cast send ${target.lacre} "acceptOwner(address)" ${owner} ${wallet}`,
     "4. The owner sets the mandate and the allowed merchants on the Receipts screen.",
     "5. Add the server to Claude Desktop (see agent/README.md).",
   ].join("\n");
@@ -99,9 +102,11 @@ async function main(argv: readonly string[]): Promise<void> {
   const [command, ...rest] = argv;
   const opts = options(rest);
   const target = resolveTarget(opts.get("--network"), opts.get("--lacre"));
+  const owner = checksummed(opts.get("--owner"), "--owner");
   if (command === "preflight") return;
   if (command !== "finish") throw new Error(usage);
   const account = checksummed(opts.get("--account"), "--account");
+  if (account === owner) throw new Error("--owner must be another address than the agent's");
   const dir = opts.get("--dir");
   if (!dir) throw new Error(usage);
   const xwingPath = join(dir, "agent-xwing.key");
@@ -115,7 +120,7 @@ async function main(argv: readonly string[]): Promise<void> {
     xwingSecretKeyFile: xwingPath,
   };
   writeNew(join(dir, "agent.json"), `${JSON.stringify(config, null, 2)}\n`);
-  process.stdout.write(`${nextSteps(target, account, dir, publicKeyHex)}\n`);
+  process.stdout.write(`${nextSteps(target, account, owner, dir, publicKeyHex)}\n`);
 }
 
 main(process.argv.slice(2)).catch((error: unknown) => {

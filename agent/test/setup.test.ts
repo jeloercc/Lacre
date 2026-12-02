@@ -1,8 +1,10 @@
 // Task 2: the agent's config and the checks on its key files (decisions A and B in docs/plans/step-7-agent.md).
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
 import { chmodSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { afterEach, beforeEach, test } from "node:test";
 import { AgentSetupError, checkPrivateFile, withXwingSecret } from "../src/files.ts";
 import { loadConfig } from "../src/config.ts";
@@ -138,4 +140,18 @@ test("a key file that is too open, or a config others can read, stops the server
   chmodSync(join(dir, "agent-evm.keystore"), 0o600);
   chmodSync(config, 0o666);
   assert.throws(() => loadConfig(config), isCode("TOO_OPEN"));
+});
+
+test("the server itself refuses to start when the EVM keystore or its password file is too open", () => {
+  const index = join(dirname(fileURLToPath(import.meta.url)), "..", "src", "index.ts");
+  const config = writeConfig();
+  for (const [name, role] of [["agent-evm.password", "EVM password file"], ["agent-evm.keystore", "EVM keystore"]] as const) {
+    chmodSync(join(dir, name), 0o644);
+    const run = spawnSync(process.execPath, [index, "--config", config], { encoding: "utf8", input: "" });
+    assert.equal(run.status, 1, name);
+    assert.equal(run.stdout, "", "nothing on the MCP channel");
+    assert.match(run.stderr, new RegExp(`${role} must be readable only by its owner`));
+    assert.ok(!run.stderr.includes(dir), "no path in the message");
+    chmodSync(join(dir, name), 0o600);
+  }
 });

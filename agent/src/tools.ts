@@ -46,7 +46,9 @@ export function summarize(result: PayResult): string {
   }
   const tail = result.transactionHash
     ? `A transaction was sent (${result.transactionHash}); check it before trying again.`
-    : "Nothing was paid.";
+    : result.reason === "NOT_CONFIRMED"
+      ? "A transaction may have been sent; check the agent's account on the explorer before trying again."
+      : "No payment was confirmed.";
   return `Refused${invoice}: ${result.reason}. ${tail}`;
 }
 
@@ -64,7 +66,8 @@ export function createServer(pay: (input: unknown) => Promise<PayResult>): McpSe
       description: DESCRIPTION,
       inputSchema,
       outputSchema,
-      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: true },
+      // It moves funds: destructive, so clients keep asking a human (security review L5).
+      annotations: { readOnlyHint: false, destructiveHint: true, openWorldHint: true },
     },
     async (args) => {
       const result = await pay({ invoiceId: args.invoiceId });

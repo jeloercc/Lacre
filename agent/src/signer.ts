@@ -8,7 +8,8 @@
 import { spawn } from "node:child_process";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
+import { checkPrivateFile } from "./files.ts";
 import { isAddress, isAddressEqual, isHex, recoverTypedDataAddress, type Address, type Hex, type TypedDataDefinition } from "viem";
 
 export type SignerErrorCode = "SIGNING_FAILED" | "SEND_FAILED";
@@ -61,8 +62,12 @@ const TX_HASH = /^0x[0-9a-fA-F]{64}$/;
 const bigintJson = (value: unknown): string =>
   JSON.stringify(value, (_key, v: unknown) => (typeof v === "bigint" ? v.toString() : v));
 
-/** Runs cast with no stdin, a minimal environment and a timeout. Resolves stdout, or null on any failure. */
-function runCast(castBin: string, args: readonly string[], timeoutMs: number): Promise<string | null> {
+/**
+ * Runs cast with no stdin, a minimal environment, a fixed working folder (the keystore's own 0700
+ * folder, so no foundry.toml or .env from elsewhere is read: security review L3) and a timeout.
+ * Resolves stdout, or null on any failure.
+ */
+function runCast(castBin: string, args: readonly string[], timeoutMs: number, cwd: string): Promise<string | null> {
   return new Promise((resolve) => {
     let stdout = "";
     let settled = false;
@@ -74,6 +79,7 @@ function runCast(castBin: string, args: readonly string[], timeoutMs: number): P
     };
     const child = spawn(castBin, args, {
       stdio: ["ignore", "pipe", "ignore"],
+      cwd,
       env: { PATH: process.env.PATH ?? "/usr/bin:/bin", HOME: process.env.HOME ?? "" },
     });
     const timer = setTimeout(() => {
@@ -97,6 +103,17 @@ export function createCastSigner(options: CastSignerOptions): AgentSigner {
   const castBin = options.castBin ?? "cast";
   const timeoutMs = options.timeoutMs ?? CAST_TIMEOUT_MS;
   const wallet = ["--from", options.address, "--keystore", options.keystore, "--password-file", options.passwordFile];
+  const cwd = dirname(options.keystore);
+  /** Security review L2: the key files are checked again before every use, not only at startup. */
+  const filesStillPrivate = (): boolean => {
+    try {
+      checkPrivateFile(options.keystore, "EVM keystore");
+      checkPrivateFile(options.passwordFile, "EVM password file");
+      return true;
+    } catch {
+      return false;
+    }
+  };
 
   return Object.freeze({
     address: options.address,
@@ -106,7 +123,8 @@ export function createCastSigner(options: CastSignerOptions): AgentSigner {
       try {
         const file = join(dir, "typed-data.json");
         writeFileSync(file, bigintJson(typedData), { mode: 0o600 });
-        const out = await runCast(castBin, ["wallet", "sign", "--data", "--from-file", file, ...wallet], timeoutMs);
+        if (!filesStillPrivate()) throw new SignerError("SIGNING_FAILED");
+        const out = await runCast(castBin, ["wallet", "sign", "--data", "--from-file", file, ...wallet], timeoutMs, cwd);
         if (out === null || !SIGNATURE.test(out)) throw new SignerError("SIGNING_FAILED");
         const signature = out as Hex;
         let signer: Address;
@@ -126,6 +144,7 @@ export function createCastSigner(options: CastSignerOptions): AgentSigner {
       if (!isAddress(send.to, { strict: false }) || !isHex(send.data) || send.gasLimit <= 0n || send.gasPrice <= 0n) {
         throw new SignerError("SEND_FAILED");
       }
+      if (!filesStillPrivate()) throw new SignerError("SEND_FAILED");
       const out = await runCast(
         castBin,
         [
@@ -140,6 +159,7 @@ export function createCastSigner(options: CastSignerOptions): AgentSigner {
           ...wallet,
         ],
         timeoutMs,
+        cwd,
       );
       if (out === null || !TX_HASH.test(out)) throw new SignerError("SEND_FAILED");
       return out as Hex;

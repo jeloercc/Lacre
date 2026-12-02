@@ -30,14 +30,17 @@ jobs:
         run: node tools/export-lacre-abi.mjs --check
       - name: Unit tests
         run: cd contracts && forge test --no-match-path 'test/fork/*' -vv
+      - name: Is the Aevum RPC reachable?
+        id: rpc
+        run: |
+          if cast chain-id --rpc-url https://rpc-test.qday.info > /dev/null 2>&1; then echo "up=true" >> "$GITHUB_OUTPUT"; else echo "up=false" >> "$GITHUB_OUTPUT"; fi
+      - name: Warn that the fork tests were skipped
+        if: steps.rpc.outputs.up != 'true'
+        run: echo "::warning title=Fork tests skipped::The Aevum RPC (rpc-test.qday.info) did not answer, so the fork tests did not run. When it answers, a failing fork test fails CI."
       - name: Fork tests (real tUSD8 on Aevum)
-        id: fork-tests
-        # Uses the public RPC; a failing network shouldn't block the PR, but a failure is never silent.
-        continue-on-error: true
+        if: steps.rpc.outputs.up == 'true'
+        # Runs only when the public RPC answers (checked above); then a failure fails CI.
         run: cd contracts && forge test --match-path 'test/fork/*' --fork-url https://rpc-test.qday.info -vv
-      - name: Warn if the fork tests failed
-        if: steps.fork-tests.outcome == 'failure'
-        run: echo "::warning title=Fork tests failed::The tests against the real tUSD8 on Aevum failed. Check whether it is the network or a regression."
 
   web:
     runs-on: ubuntu-latest
@@ -67,8 +70,8 @@ jobs:
 
   agent-fork:
     # The agent's signer, payment and stdio tests on `make fork` (a local anvil copy of Aevum, for the
-    # real tUSD8). Like the contract fork tests, they depend on the Aevum RPC, so a failure is reported
-    # as a visible warning instead of blocking.
+    # real tUSD8). Security review M1: when the Aevum RPC answers, a failing test fails CI; only an
+    # unreachable RPC skips them, with a visible warning.
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
@@ -83,13 +86,16 @@ jobs:
           node-version-file: .node-version
           cache: pnpm
       - run: pnpm install --frozen-lockfile
+      - name: Is the Aevum RPC reachable?
+        id: rpc
+        run: |
+          if cast chain-id --rpc-url https://rpc-test.qday.info > /dev/null 2>&1; then echo "up=true" >> "$GITHUB_OUTPUT"; else echo "up=false" >> "$GITHUB_OUTPUT"; fi
+      - name: Warn that the fork tests were skipped
+        if: steps.rpc.outputs.up != 'true'
+        run: echo "::warning title=Fork tests skipped::The Aevum RPC (rpc-test.qday.info) did not answer, so the fork tests did not run. When it answers, a failing fork test fails CI."
       - name: Agent fork tests
-        id: agent-fork-tests
-        continue-on-error: true
+        if: steps.rpc.outputs.up == 'true'
         run: |
           make fork > anvil.log 2>&1 &
           for i in $(seq 1 60); do cast chain-id --rpc-url http://127.0.0.1:8555 > /dev/null 2>&1 && break; sleep 1; done
           pnpm --filter @lacre/agent test:fork
-      - name: Warn if the agent fork tests failed
-        if: steps.agent-fork-tests.outcome == 'failure'
-        run: echo "::warning title=Agent fork tests failed::The agent's tests on a local copy of Aevum failed. Check whether it is the network or a regression."
