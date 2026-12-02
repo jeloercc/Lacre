@@ -14,10 +14,10 @@
   },
   "dependencies": {
     "@noble/hashes": "2.4.0",
-    "@pqc-sdk/core": "0.12.0"
+    "@pqc-sdk/core": "0.12.2"
   },
   "devDependencies": {
-    "@types/node": "22.10.0",
-    "typescript": "5.9.3"
+    "@types/node": "26.6.11",
+    "typescript": "7.0.2"
   }
 }
