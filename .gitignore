@@ -24,3 +24,7 @@ CLAUDE.local.md
 web/e2e/.state.json
 web/test-results/
 web/playwright-report/
+
+# Argon2id benchmark (tools/argon2-bench): build output and results stay local
+tools/argon2-bench/out/
+tools/argon2-bench/results.jsonl

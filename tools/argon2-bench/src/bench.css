@@ -1,0 +1,8 @@
+body { font-family: system-ui, -apple-system, sans-serif; margin: 0; background: #0e0f12; color: #f4f4f4; }
+main { max-width: 640px; margin: 0 auto; padding: 16px; display: flex; flex-direction: column; gap: 12px; }
+select, button { font: inherit; padding: 10px 14px; min-height: 44px; border-radius: 10px; border: 1px solid #2f3440; background: #1c1f26; color: #f4f4f4; }
+button:disabled { opacity: 0.5; }
+.row { display: flex; gap: 8px; }
+table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+th, td { text-align: left; padding: 6px 8px; border-bottom: 1px solid #23262e; }
+caption { text-align: left; color: #a4a8b3; padding-bottom: 6px; }

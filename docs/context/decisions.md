@@ -103,7 +103,17 @@ Made with the user on 2026-11-26. Guiding rule: **maximum security first, then o
 5. **Strict CSP** with no third-party scripts: while a session is unlocked, the biggest risk is an injected script.
 
 **Rejected:** unencrypted keys in the browser, and server-side custody.
-**Pending:** confirm PRF on the demo machine. Final Argon2id parameters are chosen by measuring on the target browsers (see `docs/context/pqc-sdk.md`).
+**Argon2id parameters (decided 2026-12-01, from a benchmark of `@noble/hashes` 2.4.0 as the vault runs it, `tools/argon2-bench`):**
+
+| Use | m | t | p | Safari on the Mac (median) |
+| --- | --- | --- | --- | --- |
+| Vault (password fallback) | 19 MiB (19,456 KiB) | 2 | 1 | 0.7 s |
+| Backup file | 19 MiB (19,456 KiB) | 3 | 1 | 1.1 s |
+| Largest an imported backup may ask for | 32 MiB (32,768 KiB) | 3 | 1 | not a default |
+
+Only Safari on the Mac was measured (a clean run; an earlier run paused in the background was discarded). The phone's default browser and the MetaMask in-app browser were not measured: the results did not reach the benchmark server, and the user stopped the benchmark there. This is still safe because memory stays at the approved floor everywhere (19 MiB, the OWASP minimum for Argon2id), so a phone needs no more memory than the floor already assumes, and because the backup, the file that leaves the device, is protected by default by a generated password of 120 random bits, where Argon2id's cost is not what keeps it safe. A user-chosen backup password (15+ code points) gets one more pass (t=3). Backups are rare, so 1.1 s is acceptable.
+
+**Pending:** confirm PRF on the demo machine.
 
 ## 7. Web app scope
 

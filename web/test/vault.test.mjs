@@ -164,7 +164,7 @@ test("KDF parameters in a stored vault below the floor are refused before Argon2
   await assert.rejects(new Vault(store).unlockWithPassword(PASSWORD), isCode("KDF_OUT_OF_BOUNDS"));
 });
 
-test("a new password vault stores the floor parameters, a 16-byte salt and no credential", async () => {
+test("a new password vault stores the decided parameters (the floor: 19 MiB, t=2, p=1), a 16-byte salt and no credential", async () => {
   const { store } = await passwordVault();
   const meta = await store.getMeta();
   assert.equal(meta.kdf.type, "argon2id");

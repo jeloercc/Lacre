@@ -306,3 +306,11 @@ test("a backup made with a generated password round-trips", async () => {
   const password = generateBackupPassword();
   await checkBackup(vault, await exportBackup(vault, scope, password), password, scope);
 });
+
+test("backups are written with the decided parameters: 19 MiB, t=3, p=1", async () => {
+  const { BACKUP_KDF_PARAMS } = await import("../src/lib/vault/backup.ts");
+  assert.deepEqual({ ...BACKUP_KDF_PARAMS }, { m: 19_456, t: 3, p: 1 });
+  const { vault } = await vaultWithKeys();
+  const file = JSON.parse(await exportBackup(vault, scope, BACKUP_PASSWORD));
+  assert.deepEqual({ m: file.kdf.m, t: file.kdf.t, p: file.kdf.p }, { m: 19_456, t: 3, p: 1 });
+});

@@ -47,6 +47,9 @@ import type { VaultStore } from "./store.ts";
 
 export { VaultError, type VaultErrorCode } from "./errors.ts";
 
+/** The vault's Argon2id parameters (decision 6, 2026-12-01): the floor, 19 MiB, t=2, p=1. Safari on the Mac: median 0.7 s. */
+export const VAULT_KDF_PARAMS: Argon2idParams = ARGON2ID_FLOOR;
+
 export type VaultState = "empty" | "locked" | "unlocked";
 /** decrypt: open invoices (X-Wing, registered). sign: the active ML-DSA-65 version only. check: backup checks. */
 export type KeyUse = "decrypt" | "sign" | "check";
@@ -216,7 +219,7 @@ export class Vault {
   // ---------- create and unlock ----------
 
   async createWithPassword(password: string, options: PasswordOptions = {}): Promise<void> {
-    const params = options.params ?? ARGON2ID_FLOOR;
+    const params = options.params ?? VAULT_KDF_PARAMS;
     const generation = this.#generation;
     await this.#assertEmpty();
     const salt = crypto.getRandomValues(new Uint8Array(SALT_BYTES));

@@ -281,6 +281,8 @@ X-Frame-Options: DENY
 
 The current values (19 MiB, t=2, p=1) already meet the approved floor; the benchmark refines them later.
 
+**Outcome (2026-12-01):** only Safari on the Mac produced usable results (median 0.7 s at 19 MiB, t=2; 1.1 s at 19 MiB, t=3); the phone runs did not reach the server and the user stopped the benchmark. Decided: vault 19 MiB, t=2, p=1; backup 19 MiB, t=3, p=1; import ceiling unchanged at 32 MiB, t=3. Recorded with the reasoning in `docs/context/decisions.md` (decision 6).
+
 - **Targets:** Safari on the Mac, the MetaMask in-app browser on the user's phone, and that phone's default browser. Don't assume the phone's platform.
 - **Tool:** a standalone page in `tools/argon2-bench/`, outside `web/`, so the production build, its build ID and `vercel.json` don't change. It is bundled from the same pinned `@noble/hashes` 2.4.0 with `esbuild`, added as an explicit dev dependency at the exact version already in the lockfile (0.28.2) instead of relying on the transitive copy. The bundle output is git-ignored.
 - **Server:** a small `node:http` server that serves only the benchmark's own files. It runs only while the user measures and is stopped right after.

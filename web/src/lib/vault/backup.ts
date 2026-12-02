@@ -29,8 +29,11 @@ export const BACKUP_FORMAT = "lacre-backup";
 export const BACKUP_VERSION = 1;
 export const BACKUP_MAX_BYTES = 1024 * 1024;
 export const BACKUP_MAX_ENTRIES = 64;
-/** What this app writes for backups. Raised together with the import ceiling after the Argon2id benchmark. */
-export const BACKUP_KDF_PARAMS: Argon2idParams = ARGON2ID_FLOOR;
+/**
+ * What this app writes for backups (decision 6, 2026-12-01): the floor's memory (19 MiB) with one more
+ * pass (t=3). Safari on the Mac: median 1.1 s. Same memory as the vault, so no extra memory risk on phones.
+ */
+export const BACKUP_KDF_PARAMS: Argon2idParams = Object.freeze({ m: ARGON2ID_FLOOR.m, t: 3, p: 1 });
 /**
  * The most Argon2id work an imported backup may ask for: what the app writes plus a small margin, well
  * under the general ceiling, so a crafted file can't freeze the tab (security review 4).
