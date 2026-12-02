@@ -8,7 +8,8 @@
   "scripts": {
     "start": "node src/index.ts",
     "typecheck": "tsc --noEmit",
-    "test": "node --test --test-concurrency=1 --experimental-test-coverage --test-coverage-lines=80 --test-coverage-branches=80 --test-coverage-functions=80 --test-coverage-include='src/**' 'test/**/*.test.ts'"
+    "test": "node --test --test-concurrency=1 test/setup.test.ts test/server.test.ts",
+    "test:fork": "node --test --test-concurrency=1 --experimental-test-coverage --test-coverage-include='src/**' --test-coverage-lines=80 --test-coverage-branches=80 --test-coverage-functions=80 'test/**/*.test.ts'"
   },
   "dependencies": {
     "@aevum-kit/aevum": "workspace:*",

@@ -64,3 +64,32 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - run: pnpm -r test
+
+  agent-fork:
+    # The agent's signer, payment and stdio tests on `make fork` (a local anvil copy of Aevum, for the
+    # real tUSD8). Like the contract fork tests, they depend on the Aevum RPC, so a failure is reported
+    # as a visible warning instead of blocking.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          submodules: recursive
+      - uses: foundry-rs/foundry-toolchain@dba66c27052e63476d886f22216e119ba7e615bf # v1.9.2
+        with:
+          version: v1.10.1 # pinned to the Foundry version used locally
+      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4.3.0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version-file: .node-version
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Agent fork tests
+        id: agent-fork-tests
+        continue-on-error: true
+        run: |
+          make fork > anvil.log 2>&1 &
+          for i in $(seq 1 60); do cast chain-id --rpc-url http://127.0.0.1:8555 > /dev/null 2>&1 && break; sleep 1; done
+          pnpm --filter @lacre/agent test:fork
+      - name: Warn if the agent fork tests failed
+        if: steps.agent-fork-tests.outcome == 'failure'
+        run: echo "::warning title=Agent fork tests failed::The agent's tests on a local copy of Aevum failed. Check whether it is the network or a regression."
