@@ -48,6 +48,7 @@
       "Read(/**/.env.*.local)",
       "Read(~/.foundry/keystores/**)",
       "Read(~/.lacre/**)",
+      "Read(~/Library/Application Support/com.vercel.cli/**)",
       "Bash(cast wallet private-key *)",
       "Bash(cast wallet decrypt-keystore *)",
       "Bash(printenv *)",

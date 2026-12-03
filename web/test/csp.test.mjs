@@ -120,3 +120,8 @@ test("a build on Vercel runs the checked build", () => {
   const committed = JSON.parse(readFileSync(VERCEL_JSON, "utf8"));
   assert.equal(committed.buildCommand, "pnpm build");
 });
+
+test("a connected Git repository never deploys by itself (deploys are prebuilt, from the CLI)", () => {
+  const committed = JSON.parse(readFileSync(VERCEL_JSON, "utf8"));
+  assert.deepEqual(committed.git, { deploymentEnabled: false });
+});

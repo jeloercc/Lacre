@@ -25,6 +25,9 @@ web/e2e/.state.json
 web/test-results/
 web/playwright-report/
 
+# Vercel CLI: project link (.vercel/project.json), pulled settings and env files, and `vercel build` output
+.vercel/
+
 # Argon2id benchmark (tools/argon2-bench): build output and results stay local
 tools/argon2-bench/out/
 tools/argon2-bench/results.jsonl

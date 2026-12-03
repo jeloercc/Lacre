@@ -112,7 +112,15 @@ export function securityHeaders(hashes, options = {}) {
 export function vercelConfig(outDir = OUT_DIR) {
   const headers = securityHeaders(inlineHashes(outDir)).map(([key, value]) => ({ key, value }));
   // buildCommand: a build on Vercel runs the checked build (stale CSP hashes or a local RPC fail it).
-  const config = { buildCommand: "pnpm build", cleanUrls: true, trailingSlash: false, headers: [{ source: "/(.*)", headers }] };
+  // git.deploymentEnabled false: deploys are built here and uploaded with `vercel deploy --prebuilt`; if a
+  // Git repository is ever connected to the project, a push still deploys nothing (defense in depth).
+  const config = {
+    buildCommand: "pnpm build",
+    cleanUrls: true,
+    trailingSlash: false,
+    git: { deploymentEnabled: false },
+    headers: [{ source: "/(.*)", headers }],
+  };
   return `${JSON.stringify(config, null, 2)}\n`;
 }
 
