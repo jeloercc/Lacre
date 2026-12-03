@@ -16,6 +16,11 @@ export interface NetworkConfig {
   readonly lacre: `0x${string}` | undefined;
   /** The block Lacre was deployed in: event scans start here. Set together with `lacre`. */
   readonly lacreDeployBlock: bigint | undefined;
+  /**
+   * The only hostname the production app runs on. Passkeys are bound to the exact hostname they are
+   * created on, so on any other one (another Vercel alias, a deployment URL) the app stays disabled.
+   */
+  readonly productionHostname: string;
 }
 
 export const PRODUCTION_NETWORK: NetworkConfig = {
@@ -27,4 +32,5 @@ export const PRODUCTION_NETWORK: NetworkConfig = {
   tusd8: "0x456569838f1d43009A91ebA4263147Afd7233483",
   lacre: undefined,
   lacreDeployBlock: undefined,
+  productionHostname: "lacre-psi.vercel.app",
 };

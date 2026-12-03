@@ -16,6 +16,8 @@ export interface AppNetwork {
   readonly lacre: Address | undefined;
   readonly deployBlock: bigint | undefined;
   readonly hasExplorer: boolean;
+  /** The only hostname this build runs on (production); undefined for the local fork. */
+  readonly canonicalHost: string | undefined;
 }
 
 function fromConfig(config: NetworkConfig): AppNetwork {
@@ -34,6 +36,7 @@ function fromConfig(config: NetworkConfig): AppNetwork {
     lacre: config.lacre,
     deployBlock: config.lacreDeployBlock,
     hasExplorer: true,
+    canonicalHost: config.productionHostname,
   };
 }
 
@@ -41,7 +44,7 @@ function fromConfig(config: NetworkConfig): AppNetwork {
  * Dev and test builds only. The fork copies Aevum's state, so tUSD8 has the same address. Its RPC URL
  * comes from build-env.ts rather than packages/aevum's aevumFork, so the production bundle never holds it.
  */
-function devFork(lacre: string, deployBlock: string, rpcUrl: string): AppNetwork {
+export function devFork(lacre: string, deployBlock: string, rpcUrl: string): AppNetwork {
   const production = fromConfig(PRODUCTION_NETWORK).chain;
   return {
     label: "Local fork",
@@ -56,6 +59,7 @@ function devFork(lacre: string, deployBlock: string, rpcUrl: string): AppNetwork
     lacre: isAddress(lacre) ? getAddress(lacre) : undefined,
     deployBlock: /^\d+$/.test(deployBlock) ? BigInt(deployBlock) : undefined,
     hasExplorer: false,
+    canonicalHost: undefined,
   };
 }
 

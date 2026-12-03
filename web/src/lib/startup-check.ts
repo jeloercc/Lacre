@@ -21,6 +21,29 @@ export interface StartupResult {
   readonly ok: boolean;
   /** Plain-language reasons, empty when `ok`. */
   readonly problems: readonly string[];
+  /** Set when the page is on the wrong hostname: where the app actually runs. */
+  readonly canonicalUrl?: string;
+}
+
+export interface AppExpectations extends StartupExpectations {
+  /** The only hostname this build runs on; undefined (dev and test builds) allows any. */
+  readonly canonicalHost: string | undefined;
+}
+
+/**
+ * Passkeys and the browser's key store are bound to the exact hostname, so a production build refuses
+ * every hostname except its canonical one. Returns the plain-language reason, or undefined when allowed.
+ */
+export function hostProblem(hostname: string, canonicalHost: string | undefined): string | undefined {
+  if (canonicalHost === undefined || hostname === canonicalHost) return undefined;
+  return `Lacre runs only at https://${canonicalHost}. Passkeys and keys are bound to the address they are created on, so everything is disabled here.`;
+}
+
+/** The hostname check first (no RPC call on a wrong host), then the startup check. */
+export async function checkAppStartup(hostname: string, client: StartupClient, expected: AppExpectations): Promise<StartupResult> {
+  const problem = hostProblem(hostname, expected.canonicalHost);
+  if (problem !== undefined) return { ok: false, problems: [problem], canonicalUrl: `https://${expected.canonicalHost}` };
+  return checkStartup(client, expected);
 }
 
 const hasCode = (code: Hex | undefined): boolean => code !== undefined && code.length > 2;
