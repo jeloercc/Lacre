@@ -10,7 +10,7 @@ Built for Aevum Builder Challenge #1 (DoraHacks), track **Invoice Payments**, wi
 | Payment token | tUSD8 `0x456569838f1d43009A91ebA4263147Afd7233483` (6 decimals, EIP-3009) |
 | Lacre contract on Aevum | **Pending.** Not deployed yet: waiting for test funds (see [Status](#status)) |
 | Transactions on Aevum | **Pending:** added here after the first end-to-end run on Aevum |
-| Live web app | **Pending:** published after the Aevum deployment |
+| Live web app | https://lacre-psi.vercel.app. **It shows as disabled until the Lacre contract is deployed on Aevum.** Use only this hostname: passkeys are bound to the exact hostname they were created on, so a key locked here won't unlock under any other Vercel URL. |
 
 ## Contents
 
@@ -283,7 +283,8 @@ CI runs every command above except the Playwright suite, on every push. The fork
 | --- | --- |
 | Contracts, crypto package, web app, agent | Built and tested on `make fork`. |
 | Deployment to Aevum | **Pending.** Neither faucet works for our accounts (the Discord faucet requires a 30-day-old account; the web faucet requires mainnet holdings); test funds were requested from the QDay team on 2026-11-30. |
-| End-to-end run on Aevum, live app, agent test from Claude Desktop | **Pending**, after the deployment. |
+| Live app | Deployed at https://lacre-psi.vercel.app (a prebuilt static export; `tools/check-live-headers.mjs` confirmed its headers and files match this build). Disabled until the Aevum deployment. |
+| End-to-end run on Aevum, the live app's full flow, agent test from Claude Desktop | **Pending**, after the deployment. |
 
 ## Technologies
 
