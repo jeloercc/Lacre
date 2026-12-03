@@ -18,6 +18,12 @@ import { OUT_DIR, VERCEL_JSON, htmlFiles } from "./csp-headers.mjs";
 
 /** A path no page uses: Vercel must answer it with 404.html and status 404. */
 export const MISSING_PATH = "/lacre-check-missing-path";
+/**
+ * A cleanUrls redirect. Vercel's generated routes answer these before the route that adds our headers,
+ * so the 308 carries none of them; the check requires the status and Location, and reports the headers.
+ */
+export const REDIRECT_PATH = "/keys.html";
+const REDIRECT_TARGET = "/keys";
 const USAGE = "Usage: node tools/check-live-headers.mjs --url https://<domain> [--browser]";
 const REPORT_ONLY = "content-security-policy-report-only";
 
@@ -41,6 +47,7 @@ export function sitePaths(outDir = OUT_DIR) {
     ...pages,
     { path: MISSING_PATH, file: "404.html", status: 404, page: true },
     { path: `/_next/static/chunks/${script}`, file: `_next/static/chunks/${script}`, status: 200, page: false },
+    { path: REDIRECT_PATH, redirect: REDIRECT_TARGET, status: 308, page: false },
   ];
 }
 
@@ -50,10 +57,14 @@ const sha256 = (bytes) => createHash("sha256").update(bytes).digest("hex");
 export async function checkSite(baseUrl, outDir = OUT_DIR) {
   const expected = expectedHeaders();
   const results = [];
-  for (const { path, file, status } of sitePaths(outDir)) {
+  for (const { path, file, status, redirect } of sitePaths(outDir)) {
     const problems = [];
     const response = await fetch(new URL(path, baseUrl), { redirect: "manual", cache: "no-store" });
     if (response.status !== status) problems.push(`status ${response.status}, expected ${status}`);
+    if (redirect !== undefined) {
+      results.push(redirectResult(path, redirect, response, expected, problems));
+      continue;
+    }
     // fetch joins repeated headers with ", ", so a header sent twice no longer equals the expected value.
     for (const [name, value] of expected) {
       const served = response.headers.get(name);
@@ -66,6 +77,16 @@ export async function checkSite(baseUrl, outDir = OUT_DIR) {
     results.push({ path, problems });
   }
   return { ok: results.every((r) => r.problems.length === 0), results };
+}
+
+/** A redirect must go to `target` on the same site; which security headers it lacks is reported as notes. */
+function redirectResult(path, target, response, expected, problems) {
+  const location = response.headers.get("location");
+  if (location !== target) problems.push(`Location is ${location}, expected ${target}`);
+  const notes = expected
+    .filter(([name, value]) => response.headers.get(name) !== value)
+    .map(([name]) => `without ${name}${response.headers.has(name) ? " (a different value)" : ""} (Vercel answers cleanUrls redirects before the header route)`);
+  return { path, problems, notes, status: response.status, headers: Object.fromEntries(response.headers) };
 }
 
 /** Playwright from the web package (the version pinned in its lockfile), not a separate copy. */
@@ -136,9 +157,11 @@ export function parseArgs(argv) {
 
 function print(title, report) {
   console.log(title);
-  for (const { path, problems } of report.results) {
-    console.log(`  ${problems.length === 0 ? "match   " : "MISMATCH"} ${path}`);
+  for (const { path, problems, notes = [], status, headers } of report.results) {
+    console.log(`  ${problems.length === 0 ? "match   " : "MISMATCH"} ${path}${headers ? ` -> ${status} ${headers.location}` : ""}`);
     for (const p of problems) console.log(`           ${p}`);
+    for (const n of notes) console.log(`           note: ${n}`);
+    for (const [name, value] of Object.entries(headers ?? {})) console.log(`           ${name}: ${value}`);
   }
 }
 

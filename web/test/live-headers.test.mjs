@@ -10,6 +10,7 @@ import { after, test } from "node:test";
 import { OUT_DIR, VERCEL_JSON } from "../../tools/csp-headers.mjs";
 import {
   MISSING_PATH,
+  REDIRECT_PATH,
   browserCheck,
   checkSite,
   chromiumAvailable,
@@ -46,9 +47,18 @@ async function listen(handler) {
  * Serves web/out with the committed headers. `change({ pathname, headers, body })` may return a
  * response with altered headers or body.
  */
-function serve(change = (r) => r) {
+function serve(change = (r) => r, redirect = (pathname) => ({ status: 308, location: pathname.slice(0, -".html".length) })) {
   return listen((req, res) => {
     const { pathname } = new URL(req.url ?? "/", "http://localhost");
+    // Like Vercel's cleanUrls: /x.html redirects to /x, before (and without) the security headers.
+    if (pathname.endsWith(".html")) {
+      const { status, location } = redirect(pathname);
+      res.statusCode = status;
+      if (location) res.setHeader("Location", location);
+      res.setHeader("Content-Type", "text/plain");
+      res.end("Redirecting...\n");
+      return;
+    }
     const found = fileFor(pathname);
     const path = found ?? join(OUT_DIR, "404.html");
     const { headers, body } = change({ pathname, headers: [...expectedHeaders(), ["Content-Type", contentType(path)]], body: readFileSync(path) });
@@ -70,6 +80,7 @@ test("it checks every page, a missing path and a static script", () => {
   const paths = sitePaths().map((p) => p.path);
   assert.deepEqual(paths.slice(0, 5), ["/", "/keys", "/merchant", "/pay", "/receipts"]);
   assert.ok(paths.includes(MISSING_PATH));
+  assert.ok(paths.includes(REDIRECT_PATH));
   assert.ok(paths.some((p) => /^\/_next\/static\/.+\.js$/.test(p)), "a static script");
 });
 
@@ -89,18 +100,18 @@ test("a changed header value fails, naming the header and the path", async () =>
 test("a missing header fails", async () => {
   const report = await checkSite(await serve((r) => ({ ...r, headers: r.headers.filter(([k]) => k !== "X-Frame-Options") })));
   assert.equal(report.ok, false);
-  assert.ok(report.results.every((r) => r.problems.includes("X-Frame-Options is missing")));
+  assert.ok(report.results.filter((r) => r.path !== REDIRECT_PATH).every((r) => r.problems.includes("X-Frame-Options is missing")));
 });
 
 test("a second CSP header, or a Report-Only one, fails", async () => {
   const twice = await checkSite(await serve((r) => ({ ...r, headers: [...r.headers, ["Content-Security-Policy", "default-src *"]] })));
   assert.equal(twice.ok, false);
-  assert.ok(twice.results.every((r) => r.problems.includes("Content-Security-Policy differs from web/vercel.json")));
+  assert.ok(twice.results.filter((r) => r.path !== REDIRECT_PATH).every((r) => r.problems.includes("Content-Security-Policy differs from web/vercel.json")));
   const reportOnly = await checkSite(
     await serve((r) => ({ ...r, headers: [...r.headers, ["Content-Security-Policy-Report-Only", "default-src *"]] })),
   );
   assert.equal(reportOnly.ok, false);
-  assert.ok(reportOnly.results.every((r) => r.problems.includes("unexpected Content-Security-Policy-Report-Only header")));
+  assert.ok(reportOnly.results.filter((r) => r.path !== REDIRECT_PATH).every((r) => r.problems.includes("unexpected Content-Security-Policy-Report-Only header")));
 });
 
 test("a served file that differs from web/out fails", async () => {
@@ -115,6 +126,20 @@ test("a missing path that is not a 404 fails", async () => {
   });
   const missing = (await checkSite(url)).results.find((r) => r.path === MISSING_PATH);
   assert.ok(missing.problems.includes("status 200, expected 404"));
+});
+
+test("a cleanUrls redirect must be a 308 to the clean path; the headers it carries are reported, not required", async () => {
+  const report = await checkSite(await serve());
+  const redirect = report.results.find((r) => r.path === REDIRECT_PATH);
+  assert.deepEqual(redirect.problems, []);
+  assert.equal(redirect.status, 308);
+  assert.equal(redirect.headers.location, "/keys");
+  assert.ok(redirect.notes.includes("without Content-Security-Policy (Vercel answers cleanUrls redirects before the header route)"));
+
+  const elsewhere = await checkSite(await serve(undefined, () => ({ status: 308, location: "https://example.com/keys" })));
+  assert.deepEqual(problemsOf(elsewhere), [`${REDIRECT_PATH}: Location is https://example.com/keys, expected /keys`]);
+  const notRedirected = await checkSite(await serve(undefined, () => ({ status: 200 })));
+  assert.ok(problemsOf(notRedirected).includes(`${REDIRECT_PATH}: status 200, expected 308`));
 });
 
 test("the command line takes only an https origin, and an optional --browser", () => {
