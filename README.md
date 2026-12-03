@@ -21,6 +21,7 @@ Built for Aevum Builder Challenge #1 (DoraHacks), track **Invoice Payments**, wi
 - [Security model and honest limits](#security-model-and-honest-limits)
 - [Run it locally (judges)](#run-it-locally-judges)
 - [The payment agent (MCP)](#the-payment-agent-mcp)
+- [Verify the deployed contract](#verify-the-deployed-contract)
 - [Configuration](#configuration)
 - [How Aevum is used](#how-aevum-is-used)
 - [Tests](#tests)
@@ -119,7 +120,7 @@ What protects what, and what doesn't. Full threat models: the vault in [`docs/pl
 
 **Invoices**
 - Only the payer's X-Wing key decrypts an invoice; only the merchant's registered ML-DSA-65 key produces a valid signature, bound to this chain, contract, id, payer, amount and ciphertext. Tampering, a wrong key or a wrong context is rejected (tested in `packages/lacre-crypto`).
-- Padding to 1 KB blocks hides the length of the text; there is no compression.
+- Padding to 1 KB blocks hides the exact length of the text: an observer learns only how many 1 KB blocks it uses. There is no compression.
 - **Limit:** if a payer's key leaks, their past invoices stay readable forever. Rotation protects future invoices only.
 
 **Payments**
@@ -203,6 +204,28 @@ Setup, in short (full guide: [`agent/README.md`](agent/README.md)):
 3. The owner sets the mandate and the allowed merchants on the web app's Receipts screen.
 4. Add the server to Claude Desktop (`command`: the absolute path to `node`; `args`: the absolute path to `agent/src/index.ts`).
 
+## Verify the deployed contract
+
+The challenge asks for verified source code, and the Aevum explorer doesn't verify contracts yet. Anyone can check that a deployed Lacre runs exactly this repository's code:
+
+```sh
+make verify-lacre LACRE=0x… RPC=https://rpc-test.qday.info   # without RPC=, it checks make fork
+```
+
+It is read-only (`tools/verify-lacre.mjs`):
+
+1. Rebuilds with the pinned compiler and settings from `contracts/foundry.toml` (solc 0.8.24, EVM Shanghai, optimizer 200 runs), and refuses an artifact built otherwise.
+2. Reads the on-chain runtime code with `cast code` and requires the same length as the build's `deployedBytecode`.
+3. **Immutables:** the build leaves their bytes as zeros and the deployed code holds the constructor's values. Those byte ranges (from the artifact's `immutableReferences`) are compared as zeros, and Lacre's only immutable, `token`, must hold tUSD8.
+4. **Metadata:** the trailing CBOR metadata holds the hash of the exact sources and settings. The code and the metadata are compared separately, so a mismatch says which differs.
+
+It prints `MATCH` only if everything is identical, and `MISMATCH` with the reason otherwise.
+
+| Where | Result |
+| --- | --- |
+| `make fork` (2026-12-02) | `MATCH`: 9,787 bytes of code and 53 bytes of metadata identical; token is tUSD8. Checked against wrong inputs too: tUSD8's address gives a length mismatch, an empty address "no code", and a source changed only in a comment "the code is identical but the metadata hash differs". |
+| Aevum | **Pending:** run after the deployment. |
+
 ## Configuration
 
 There are no `NEXT_PUBLIC_*` variables and no secrets in environment variables.
@@ -214,6 +237,7 @@ There are no `NEXT_PUBLIC_*` variables and no secrets in environment variables.
 | | `LACRE_FORK_DEPLOY_BLOCK` | The block it was deployed in (event scans start there). |
 | | `LACRE_BUILD=test` | The Playwright build (`pnpm --filter web build:test`, run by `pnpm --filter web e2e`). |
 | Agent | `~/.lacre/agent.json` | `network`, `account`, `lacre` (fork only; on Aevum the address comes from `network.ts`), and the paths of the three key files. |
+| `make verify-lacre` | `LACRE`, optional `RPC` | The address to check, and the RPC to read it from (default `make fork`). |
 | `make e2e-aevum` (owner only) | `LACRE`, `MERCHANT_ADDRESS`, `CUSTOMER_ADDRESS` | Addresses only; every signature uses `cast --account <keystore>`, which asks for the password. |
 
 ## How Aevum is used
@@ -268,6 +292,7 @@ Solidity and Foundry (Shanghai EVM), OpenZeppelin Contracts, TypeScript on Node 
 ## Attribution and license
 
 - **Aevum Starter Kit:** Lacre starts from the [Aevum Starter Kit](https://github.com/qday-io/aevum-starter-kit) (MIT, © 2026 PQA Labs) at commit `e87bcff`, with its git history kept; Lacre's work is in the commits after it. From the kit: the Foundry and pnpm setup, `packages/aevum` (chain config, EIP-3009 helpers, chunked logs), the Shanghai check and the Next.js base. The kit's `Checkout` example contract and scripts are still in the repository but are not part of Lacre.
-- **pqc-sdk:** the post-quantum primitives come from [`@pqc-sdk/core`](https://github.com/jeloercc/pqc-sdk), the author's own SDK, published before the challenge and used as a dependency. The agent's structure follows that repository's MCP server.
+- **Build window:** all of Lacre's code was written during the build window (registration opened on 2026-11-16), as the git history after the kit's commit shows.
+- **pqc-sdk:** [`@pqc-sdk/core`](https://github.com/jeloercc/pqc-sdk), the author's own SDK, is a pre-existing, published dependency (first npm release on 2026-06-12), used like any other library. The agent's structure follows that repository's MCP server; no code was copied from it.
 - **Third-party notices:** [`NOTICE.md`](NOTICE.md) lists every dependency Lacre adds, with its version and license.
 - **License:** MIT, see [`LICENSE`](LICENSE) (the kit's license, kept unchanged).

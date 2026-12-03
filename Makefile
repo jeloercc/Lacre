@@ -17,7 +17,7 @@ AMOUNT      ?= 100
 # `make fork` runs under its own chain ID so wallets and signatures never mix it up with the real testnet.
 FORK_CHAIN  := 440050
 
-.PHONY: help install build abi test test-fork check anvil fork deploy-local deploy-fork deploy-aevum deploy-lacre-fork deploy-lacre-aevum e2e-fork e2e-aevum mint deal dev
+.PHONY: help install build abi test test-fork check anvil fork deploy-local deploy-fork deploy-aevum deploy-lacre-fork deploy-lacre-aevum e2e-fork e2e-aevum verify-lacre mint deal dev
 
 help: ## Show this list
 	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  \033[36mmake %-14s\033[0m %s\n", $$1, $$2}'
@@ -113,6 +113,13 @@ e2e-aevum: ## End-to-end Lacre flow on Aevum testnet (user only). Needs LACRE, M
 	  MERCHANT_ADDRESS=$(MERCHANT_ADDRESS) MERCHANT_ACCOUNT=$(MERCHANT_ACCOUNT) \
 	  CUSTOMER_ADDRESS=$(CUSTOMER_ADDRESS) CUSTOMER_ACCOUNT=$(CUSTOMER_ACCOUNT) \
 	  pnpm --filter examples lacre-e2e
+
+# Read-only. Rebuilds with the pinned compiler and settings, then compares the deployed runtime code with
+# the build's deployedBytecode (immutables and metadata handled explicitly). Default RPC: `make fork`.
+verify-lacre: ## Check that the Lacre at LACRE=<address> runs this build. Optional RPC=<url> (default make fork)
+	@test -n "$(LACRE)" || (echo "Usage: make verify-lacre LACRE=0x... [RPC=$(AEVUM_RPC)]" && exit 1)
+	@cd contracts && forge build --force > /dev/null 2>&1 || (echo "forge build failed: run make build to see why" && exit 1)
+	@node tools/verify-lacre.mjs --rpc $(or $(RPC),$(FORK_RPC)) --address $(LACRE)
 
 mint: ## `make anvil` only: mint AMOUNT MockUSD8 to TO. Needs CHECKOUT=<address>
 	@test -n "$(TO)" -a -n "$(CHECKOUT)" || (echo "Usage: make mint TO=0x... CHECKOUT=0x... [AMOUNT=100]" && exit 1)
